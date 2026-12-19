@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Image as ImageIcon, X, Mic, Square } from 'lucide-react';
+import { ArrowRight, Image as ImageIcon, X, Mic, Square, Send, ChevronLeft, Trash2 } from 'lucide-react';
 import { compressPhoto } from '../photoProtocol.js';
 
 export function PhotoBubble({ message, groupSize, onSeen, onRetry }) {
@@ -43,6 +43,32 @@ export function PhotoComposer({ chat, draft, setDraft, recorder }) {
   const [working, setWorking] = useState(false);
   const [preview, setPreview] = useState(null);
   const [error, setError] = useState('');
+  const gesture = useRef(null);
+  const [drag, setDrag] = useState(0);
+  function voiceDown(event) {
+    if (!event.isPrimary || event.button !== 0) return;
+    if (recorder.phase === 'recording') { recorder.stop('send'); return; }
+    if (recorder.phase !== 'idle') return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    gesture.current = { id:event.pointerId, x:event.clientX, start:performance.now(), cancelled:false };
+    recorder.start(chat.session?.recordingMimeType);
+  }
+  function voiceMove(event) {
+    const g = gesture.current;
+    if (!g || g.id !== event.pointerId || g.cancelled) return;
+    const distance = Math.max(0,g.x-event.clientX);
+    setDrag(Math.min(100,distance));
+    if (distance >= 85) { g.cancelled=true; recorder.stop('cancel'); }
+  }
+  function voiceUp(event, cancel=false) {
+    const g = gesture.current;
+    if (!g || g.id !== event.pointerId) return;
+    gesture.current=null;
+    setDrag(0);
+    if (cancel || g.cancelled) recorder.stop('cancel');
+    else if (performance.now()-g.start >= 250) recorder.stop('send');
+  }
   const input = useRef(null);
   const generation = useRef(0);
   const { state } = chat.photoStatus;
@@ -87,6 +113,7 @@ export function PhotoComposer({ chat, draft, setDraft, recorder }) {
   }
   return (
     <div className="photo-composer">
+      <input type="file" accept="image/*" ref={input} onChange={select} hidden />
       {open && (
         <div className="photo-panel" aria-label="Photo sharing">
           <div className="photo-panel-heading">
@@ -96,7 +123,7 @@ export function PhotoComposer({ chat, draft, setDraft, recorder }) {
           {!available ? <p>Photo sharing is not available on this connection.</p> : <>
             <p>Photos are temporary. Anyone can save or screenshot them.</p>
             {state === 'ready' && <>
-              <input type="file" accept="image/*" ref={input} onChange={select} hidden />
+
               {preview ? (
                 <div className="photo-preview">
                   <img src={preview.url} alt="Photo preview" />
@@ -115,16 +142,16 @@ export function PhotoComposer({ chat, draft, setDraft, recorder }) {
           {error && <p role="alert">{error}</p>}
         </div>
       )}
-      {recorder.phase === "recording" && <div className="inline-recording"><span>Recording · {Math.floor(recorder.elapsed/1000)}s</span><button type="button" onClick={() => recorder.stop("cancel")}>Cancel</button><button type="button" onClick={() => recorder.stop("send")}>Send</button></div>}
+      {['starting','recording'].includes(recorder.phase) && <div className="inline-recording"><button type="button" aria-label="Cancel recording" onClick={() => recorder.stop("cancel")}><Trash2 size={19}/></button><span className="recording-dot"/><strong>{Math.floor(recorder.elapsed/60000)}:{String(Math.floor(recorder.elapsed/1000)%60).padStart(2,'0')}</strong><span className="slide-cancel" style={{transform:'translateX(-'+drag/3+'px)'}}><ChevronLeft size={16}/> Slide to cancel</span><button type="button" aria-label="Send recording" onClick={() => recorder.stop("send")}><Send size={19}/></button></div>}
       <form className="text-composer" onSubmit={event => { event.preventDefault(); if (draft.trim()) { chat.sendText(draft); setDraft(''); } }}>
         <button type="button" className={`photo-attach ${open ? 'photo-active' : ''}`}
           aria-label="Photo options" aria-expanded={open}
           onPointerDown={preserveComposerFocus}
-          onClick={() => { if (open) { generation.current++; setPreview(null); setWorking(false); } else if (document.activeElement?.matches('.text-composer input')) document.activeElement.blur(); setOpen(!open); }}>
+          onClick={() => { if (!available || state !== "ready") return; setOpen(true); input.current?.click(); }}>
           <ImageIcon size={21} />
         </button>
         <input enterKeyHint="send" aria-label="Text message" placeholder="Write a message…" maxLength={2000} value={draft} onChange={event => setDraft(event.target.value)} />
-        {draft.trim() ? <button type="submit" onPointerDown={preserveComposerFocus} disabled={!chat.connected} aria-label="Send text message"><ArrowRight size={20} /></button> : <button type="button" className="composer-mic" disabled={!chat.connected || recorder.phase === 'starting' || recorder.phase === 'finishing'} aria-label={recorder.phase === 'recording' ? 'Send voice message' : 'Record voice message'} onClick={() => recorder.phase === 'recording' ? recorder.stop('send') : recorder.start(chat.session?.recordingMimeType)}>{recorder.phase === 'recording' ? <Square size={18}/> : <Mic size={20}/>}</button>}
+        {draft.trim() ? <button type="submit" onPointerDown={preserveComposerFocus} disabled={!chat.connected} aria-label="Send text message"><Send size={19} /></button> : <button type="button" className="composer-mic" disabled={!chat.connected || recorder.phase === 'finishing'} aria-label={recorder.phase === 'recording' ? 'Send voice message' : 'Record voice message'} onPointerDown={voiceDown} onPointerMove={voiceMove} onPointerUp={voiceUp} onPointerCancel={event => voiceUp(event,true)} onContextMenu={event => event.preventDefault()} onClick={event => { if (event.detail === 0) { if (recorder.phase === 'recording') recorder.stop('send'); else recorder.start(chat.session?.recordingMimeType); } else if (recorder.phase === 'recording' && !gesture.current && !event.currentTarget.dataset.held) { /* pointer gesture handles recording */ } }}>{recorder.phase === 'recording' ? <Square size={18}/> : <Mic size={20}/>}</button>}
       </form>
     </div>
   );
