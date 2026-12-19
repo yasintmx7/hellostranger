@@ -8,7 +8,7 @@
     "dev:web": "vite --host 0.0.0.0",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "test": "npm --prefix server test && node --test tests/serverConfig.unit.js",
+    "test": "npm --prefix server test && node --test tests/*.unit.js",
     "test:browser": "playwright test",
     "format": "prettier --write src server/src server/test/*.js tests *.js *.json *.md *.html *.yaml"
   },
@@ -31,3 +31,4 @@
     "node": ">=24 <25"
   }
 }
+

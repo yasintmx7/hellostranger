@@ -64,6 +64,8 @@ export function createChatServer({
     waiting.delete(socket.id);
     clearTimeout(socket.data.recordingTimer);
     if (socket.data.sessionId) socket.leave(`chat:${socket.data.sessionId}`);
+    socket.data.photoEnabled = false;
+    socket.data.photoKey = null;
     socket.data.sessionId = null;
     socket.data.peerId = null;
     socket.data.recordingMimeType = null;
@@ -154,13 +156,16 @@ export function createChatServer({
       current.data.recordingMimeType = current.data.capabilities.recordingTypes.find(type => group.every(other => other === current || other.data.capabilities.playbackTypes.includes(type)));
       current.join(`chat:${sessionId}`);
     });
-    for (const current of group) current.emit('match:found', { sessionId, groupSize: group.length, recordingMimeType: current.data.recordingMimeType });
+    for (const current of group) current.emit('match:found', { sessionId, groupSize: group.length, recordingMimeType: current.data.recordingMimeType, self: current.data.label, peers: group.filter(other => other !== current).map(other => other.data.label) });
     respond(callback, { ok: true, state: 'matched' });
   }
 
   io.on('connection', (socket) => {
     socket.data.ip = proxyaddr(socket.request, (_address, hop) => hop < proxyHops);
     socket.data.voiceAttempts = [];
+    socket.data.photoSignalAttempts = [];
+    socket.data.photoEnabled = false;
+    socket.data.photoKey = null;
     socket.data.eventAttempts = [];
     socket.data.receipts = new Map();
     socket.data.deliveries = new Map(); // IDs only: no audio cache or message history.
@@ -186,6 +191,48 @@ export function createChatServer({
       }
       endChat(socket, 'ended');
       respond(callback, { ok: true });
+    });
+
+    // Only opt-in and bounded WebRTC connection metadata pass through this relay.
+    socket.on('photo:enable', (payload, callback) => {
+      const peers = peersOf(socket, payload?.sessionId);
+      if (!peers.length || typeof payload.enabled !== 'boolean')
+        return respond(callback, failure('STALE_SESSION', 'That conversation has ended.'));
+      const group = [socket, ...peers];
+      socket.data.photoEnabled = payload.enabled;
+      const everyone = group.every(member => member.data.photoEnabled);
+      const key = everyone ? (socket.data.photoKey || randomUUID()) : null;
+      for (const member of group) {
+        member.data.photoKey = key;
+        member.emit('photo:status', {
+          sessionId: payload.sessionId, enabled: member.data.photoEnabled,
+          enabledCount: group.filter(other => other.data.photoEnabled).length, key,
+        });
+      }
+      respond(callback, { ok: true });
+    });
+    socket.on('photo:signal', (payload) => {
+      if (!payload || !socket.data.photoKey || socket.data.photoKey !== payload.key ||
+          !takeAttempt(socket.data.photoSignalAttempts, 120).ok) return;
+      const target = peersOf(socket, payload.sessionId).find(peer => peer.data.label === payload.target);
+      if (!target || target.data.photoKey !== payload.key) return;
+      let data;
+      if (payload.description && !payload.candidate) {
+        const { type, sdp } = payload.description;
+        if (!['offer', 'answer'].includes(type) || typeof sdp !== 'string' || sdp.length > 16_000) return;
+        // No audio/video tracks; photo sharing must remain data-channel only.
+        if (!/^m=application /m.test(sdp) || /^m=(audio|video) /m.test(sdp)) return;
+        if ((type === 'offer') !== (socket.data.label < target.data.label)) return;
+        data = { description: { type, sdp } };
+      } else if (payload.candidate && !payload.description) {
+        const { candidate, sdpMid, sdpMLineIndex, usernameFragment } = payload.candidate;
+        if (typeof candidate !== 'string' || candidate.length > 2048 ||
+            (sdpMid != null && (typeof sdpMid !== 'string' || sdpMid.length > 64)) ||
+            (sdpMLineIndex != null && (!Number.isInteger(sdpMLineIndex) || sdpMLineIndex < 0 || sdpMLineIndex > 4)) ||
+            (usernameFragment != null && (typeof usernameFragment !== 'string' || usernameFragment.length > 256))) return;
+        data = { candidate: { candidate, sdpMid, sdpMLineIndex, usernameFragment } };
+      } else return;
+      target.emit('photo:signal', { sessionId: payload.sessionId, key: payload.key, sender: socket.data.label, ...data });
     });
 
     socket.on('recording', (payload) => {
@@ -321,3 +368,4 @@ export function createChatServer({
       }),
   };
 }
+

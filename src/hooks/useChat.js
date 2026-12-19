@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import { getCapabilities, MAX_AUDIO_BYTES, microphoneError } from '../audio.js';
+import { createPhotoTransport } from '../photoTransport.js';
+import { MAX_PHOTO_MESSAGES, PHOTO_TTL } from '../photoProtocol.js';
 import { resolveServerConfig } from '../serverConfig.js';
 
 const serverConfig = resolveServerConfig(import.meta.env.VITE_SERVER_URL, import.meta.env.DEV);
@@ -10,6 +12,11 @@ export function useChat() {
   const sessionRef = useRef(null);
   const messagesRef = useRef([]);
   const receivedIds = useRef(new Set());
+  const photoRef = useRef(null);
+  const photoKey = useRef(null);
+  const photoSendingRef = useRef(false);
+  const [photoSending, setPhotoSending] = useState(false);
+  const [photoStatus, setPhotoStatus] = useState({ enabled: false, count: 0, state: 'off' });
   const recordingPeers = useRef(new Set());
   const resetAudio = useRef(() => {});
   const operation = useRef(0);
@@ -32,6 +39,47 @@ export function useChat() {
     messagesRef.current = update(messagesRef.current);
     setMessages(messagesRef.current);
   }, []);
+  const clearPhotos = useCallback(() => {
+    photoRef.current?.close();
+    photoRef.current = null;
+    photoKey.current = null;
+    photoSendingRef.current = false;
+    setPhotoSending(false);
+    updateMessages(items => items.filter(item => {
+      if (item.kind !== 'photo') return true;
+      if (item.url) URL.revokeObjectURL(item.url);
+      return false;
+    }));
+  }, [updateMessages]);
+  const appendPhoto = useCallback((photo) => {
+    if (messagesRef.current.some(item => item.id === photo.id)) return false;
+    const message = { ...photo, kind: 'photo', expires: Date.now() + PHOTO_TTL, url: URL.createObjectURL(photo.blob) };
+    updateMessages(items => {
+      const photos = items.filter(item => item.kind === 'photo');
+      const evicted = new Set(photos.slice(0, Math.max(0, photos.length - MAX_PHOTO_MESSAGES + 1)).map(item => item.id));
+      return [...items.filter(item => {
+        if (item.kind !== 'photo' || !evicted.has(item.id)) return true;
+        URL.revokeObjectURL(item.url);
+        return false;
+      }), message];
+    });
+    return true;
+  }, [updateMessages]);
+  useEffect(() => {
+    const expire = () => {
+      const now = Date.now();
+      if (messagesRef.current.some(item => item.kind === 'photo' && item.expires <= now)) {
+        updateMessages(items => items.filter(item => {
+          if (item.kind !== 'photo' || item.expires > now) return true;
+          URL.revokeObjectURL(item.url);
+          return false;
+        }));
+      }
+    };
+    const timer = setInterval(expire, 5000);
+    document.addEventListener('visibilitychange', expire);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', expire); };
+  }, [updateMessages]);
   const clearMessages = useCallback(() => {
     messagesRef.current.forEach((message) => { if (message.url) URL.revokeObjectURL(message.url); });
     messagesRef.current = [];
@@ -40,12 +88,14 @@ export function useChat() {
   }, []);
   const clearSession = useCallback(() => {
     resetAudio.current();
+    clearPhotos();
+    setPhotoStatus({ enabled: false, count: 0, state: 'off' });
     sessionRef.current = null;
     setSession(null);
     recordingPeers.current.clear();
     setPeerRecording(false);
     clearMessages();
-  }, [clearMessages]);
+  }, [clearMessages, clearPhotos]);
 
   const request = useCallback(
     (event, payload, timeout = 20_000) =>
@@ -105,6 +155,8 @@ export function useChat() {
     socket.on('online:count', setOnline);
     socket.on('match:waiting', () => setStatus('waiting'));
     socket.on('match:found', (match) => {
+      clearPhotos();
+      setPhotoStatus({ enabled: false, count: 0, state: 'off' });
       clearMessages();
       sessionRef.current = match;
       setSession(match);
@@ -113,6 +165,38 @@ export function useChat() {
       setError('');
       setNotice('');
       setStatus('matched');
+    });
+    socket.on('photo:status', ({ sessionId, enabled, enabledCount, key }) => {
+      const match = sessionRef.current;
+      if (match?.sessionId !== sessionId) return;
+      if (!key) {
+        if (photoKey.current) clearPhotos();
+        setPhotoStatus({ enabled, count: enabledCount, state: enabled ? 'waiting' : 'off' });
+        return;
+      }
+      if (!enabled || !match.self || !Array.isArray(match.peers)) return;
+      if (photoKey.current === key) {
+        setPhotoStatus(previous => ({ ...previous, enabled, count: enabledCount }));
+        return;
+      }
+      clearPhotos();
+      photoKey.current = key;
+      setPhotoStatus({ enabled, count: enabledCount, state: 'connecting' });
+      photoRef.current = createPhotoTransport({
+        match, key,
+        signal: payload => socket.emit('photo:signal', payload),
+        onState: state => {
+          if (photoKey.current === key) setPhotoStatus(previous => ({ ...previous, state }));
+        },
+        onPhoto: (id, blob, sender) => photoKey.current === key && appendPhoto({ id, blob, sender, mine: false, state: 'sent' }),
+        onSeen: (id, count) => {
+          if (photoKey.current !== key) return;
+          updateMessages(items => items.map(item => item.kind === 'photo' && item.mine && item.id === id ? { ...item, seen: count } : item));
+        },
+      });
+    });
+    socket.on('photo:signal', payload => {
+      if (sessionRef.current?.sessionId === payload.sessionId && photoKey.current === payload.key) photoRef.current?.handleSignal(payload);
     });
     socket.on('session:ended', ({ sessionId, reason }) => {
       if (sessionRef.current?.sessionId !== sessionId) return;
@@ -164,12 +248,18 @@ export function useChat() {
       ]);
       receipt?.({ ok: true });
     });
+    const pageHide = () => { socket.disconnect(); clearSession(); };
+    const pageShow = event => { if (event.persisted) socket.connect(); };
+    window.addEventListener('pagehide', pageHide);
+    window.addEventListener('pageshow', pageShow);
     return () => {
+      window.removeEventListener('pagehide', pageHide);
+      window.removeEventListener('pageshow', pageShow);
       socket.removeAllListeners();
       socket.disconnect();
       clearSession();
     };
-  }, [clearMessages, clearSession, updateMessages]);
+  }, [clearMessages, clearPhotos, clearSession, updateMessages, appendPhoto]);
 
   const retryConnection = useCallback(() => {
     if (!serverConfig.available || socketRef.current?.connected) return;
@@ -326,6 +416,11 @@ export function useChat() {
   const played = useCallback((id) => {
     const item = messagesRef.current.find(message => message.id === id);
     if (!item || item.mine || item.read || !sessionRef.current) return;
+    if (item.kind === 'photo') {
+      if (!photoRef.current?.seen(id, item.sender)) return;
+      updateMessages(items => items.map(message => message.id === id ? { ...message, read: true } : message));
+      return;
+    }
     updateMessages(items => items.map(message => message.id === id ? { ...message, unplayed: false, read: true } : message));
     socketRef.current?.emit('message:seen', { id, sessionId: sessionRef.current.sessionId });
   }, [updateMessages]);
@@ -340,7 +435,39 @@ export function useChat() {
     updateMessages(items => items.map(item => item.id === id ? { ...item, state: result.ok ? 'sent' : 'failed', error: result.message } : item));
     if (!result.ok) setError(result.message || 'Text delivery failed. Please retry.');
   }, [request, updateMessages]);
+  const enablePhotos = useCallback(async enabled => {
+    const match = sessionRef.current;
+    if (!match || !match.self || !Array.isArray(match.peers)) return false;
+    if (enabled && typeof RTCPeerConnection !== 'function') {
+      setError('This browser does not support direct photo sharing.'); return false;
+    }
+    const result = await request('photo:enable', { sessionId: match.sessionId, enabled }, 5000);
+    if (sessionRef.current !== match) return false;
+    if (!result.ok) setError(result.message || 'Could not change photo sharing.');
+    return result.ok;
+  }, [request]);
+  const sendPhoto = useCallback(async blob => {
+    const transport = photoRef.current;
+    const key = photoKey.current;
+    if (!transport || !key || photoSendingRef.current) return false;
+    const id = crypto.randomUUID();
+    photoSendingRef.current = true;
+    setPhotoSending(true);
+    appendPhoto({ id, blob, mine: true, state: 'sending' });
+    const result = await transport.send(id, blob);
+    if (photoKey.current !== key) return false;
+    photoSendingRef.current = false;
+    setPhotoSending(false);
+    updateMessages(items => items.map(item => {
+      if (item.id !== id || item.kind !== 'photo') return item;
+      if (result.ok) return { ...item, state: 'sent' };
+      URL.revokeObjectURL(item.url);
+      return { ...item, blob: null, url: null, state: 'failed', error: result.message };
+    }));
+    return result.ok;
+  }, [appendPhoto, updateMessages]);
   return {
+    photoStatus, photoSending, enablePhotos, sendPhoto,
     groupSize, setGroupSize, sendText,
     connected,
     connectionState,
@@ -364,3 +491,4 @@ export function useChat() {
     resetAudio,
   };
 }
+

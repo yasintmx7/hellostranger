@@ -168,3 +168,21 @@ The server tests use Node’s test runner and real Socket.IO clients. Fixtures a
 Browser tests use an installed Google Chrome with its synthetic microphone flags. No real microphone or camera is captured. If Chrome is not installed, run `npx playwright install chromium`, then set `PLAYWRIGHT_CHANNEL=chromium` before `npm run test:browser` (PowerShell: `$env:PLAYWRIGHT_CHANNEL='chromium'`). Browser tests start their own local services on ports **5174 and 3101**, leaving your normal development services alone. They verify real recording/playback, hold and tap controls, cancellation, report/end/next, age gating, denial instructions, legal routes, mobile overflow, the MP4 recording path, and the automatic recording cutoff. The full suite takes about 85 seconds because one test makes a real minute-long recording. Screenshots and failure traces go in `test-results/` by default. Optional `HELLOSTRANGER_TEST_OUTPUT_DIR` and `HELLOSTRANGER_SCREENSHOT_DIR` environment variables override those artifact locations. `npm run format` reformats the source with Prettier.
 
 Automated desktop Chrome tests do not replace a real iPhone / Android device check, particularly for Safari AAC encoding and operating-system permission settings.
+
+
+### Optional direct photo sharing
+
+Tap the image icon beside the text composer. Every participant in a two- or
+three-person chat must opt in before a WebRTC photo connection is established.
+Photos are compressed to JPEG (up to 1280px and 300 KiB), previewed before
+sending, hidden until the recipient opens them, and acknowledged individually
+for Seen status. No photo bytes travel through the Socket.IO relay or are
+persisted by the app. The last 30 photos are held in browser memory for up
+to 10 minutes; ending or switching chats, disconnecting, or disabling
+photo sharing clears them and closes the direct connections. There is no
+lifetime photo limit, but each participant can send 10 per minute.
+
+Direct WebRTC may reveal participants' IP addresses. This implementation uses
+STUN without TURN: some restrictive NAT/firewall combinations will fail to
+connect; voice and text continue working. The receiver can still save or
+screenshot images. No automated content moderation is implemented.
