@@ -335,9 +335,10 @@ export function useChat() {
     if (!match || !text || text.length > 2000) return;
     const id = existingId || crypto.randomUUID();
     updateMessages(items => existingId ? items.map(item => item.id === id ? { ...item, state: 'sending' } : item) : [...items, { id, text, kind: 'text', mine: true, state: 'sending' }]);
-    const result = await request('text:send', { id, text, sessionId: match.sessionId });
+    const result = await request('text:send', { id, text, sessionId: match.sessionId }, 8000);
     if (sessionRef.current?.sessionId !== match.sessionId) return;
-    updateMessages(items => items.map(item => item.id === id ? { ...item, state: result.ok ? 'sent' : 'failed' } : item));
+    updateMessages(items => items.map(item => item.id === id ? { ...item, state: result.ok ? 'sent' : 'failed', error: result.message } : item));
+    if (!result.ok) setError(result.message || 'Text delivery failed. Please retry.');
   }, [request, updateMessages]);
   return {
     groupSize, setGroupSize, sendText,
