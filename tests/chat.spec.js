@@ -8,7 +8,7 @@ const screenshotPath = (name) =>
 
 async function start(page) {
   await page.goto('/');
-  await expect(page.getByText(/\d+ people online/)).toBeVisible();
+  await expect(page.getByText(/\d+ (person|people) online/)).toBeVisible();
   await page.getByRole('checkbox').check();
   await page.getByRole('button', { name: 'Start', exact: true }).click();
 }
@@ -63,6 +63,7 @@ test('two real clients exchange a playable voice clip and next isolates the sess
 
 test('landing is age gated, responsive and legal routes work', async ({ page }) => {
   await page.goto('/');
+  await expect(page.getByText(/\d+ (person|people) online/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeDisabled();
   await page.setViewportSize({ width: 1440, height: 1100 });
   await page.screenshot({ path: screenshotPath('hellostranger-desktop.png'), fullPage: true });
@@ -72,12 +73,43 @@ test('landing is age gated, responsive and legal routes work', async ({ page }) 
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);
   }
+  await page.getByRole('checkbox').check();
+  await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeEnabled();
+  await page.getByRole('checkbox').uncheck();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: screenshotPath('hellostranger-mobile.png'), fullPage: true });
   await page.getByRole('link', { name: 'Privacy', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Your privacy.' })).toBeVisible();
   await page.goto('/terms');
   await expect(page.getByRole('heading', { name: 'A kind space, together.' })).toBeVisible();
+});
+
+test('an unreachable relay has inline recovery and retry restores Start', async ({ page }) => {
+  await page.route('**/socket.io/**', (route) => route.abort());
+  await page.goto('/');
+  await expect(page.getByText('We couldn’t reach the chat room.')).toBeVisible();
+  await expect(page.locator('.error-banner')).toHaveCount(0);
+  await page.getByRole('checkbox').check();
+  await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeDisabled();
+  await page.unroute('**/socket.io/**');
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(page.getByText(/\d+ (person|people) online/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeEnabled();
+});
+
+test('an unconfigured production build never tries a visitor’s localhost', async ({ page }) => {
+  const requests = [];
+  page.on('request', (request) => requests.push(request.url()));
+  await page.goto('http://localhost:4175');
+  await expect(page.getByRole('button', { name: 'Chat unavailable' })).toBeDisabled();
+  await expect(
+    page.getByText('Chat is currently unavailable. Please check back later.'),
+  ).toBeVisible();
+  await expect(page.locator('.error-banner')).toHaveCount(0);
+  expect(
+    requests.filter((url) => url.includes('localhost:3001') || url.includes('/socket.io')),
+  ).toEqual([]);
+  await page.screenshot({ path: screenshotPath('hellostranger-offline.png'), fullPage: true });
 });
 
 test('microphone denial provides recovery instructions', async ({ page }) => {

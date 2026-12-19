@@ -1,15 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  ArrowDown,
   ArrowLeft,
   ArrowRight,
   AudioLines,
-  Check,
   CircleAlert,
-  Compass,
   Flag,
   Heart,
-  Headphones,
   LoaderCircle,
   LockKeyhole,
   Mic,
@@ -30,6 +26,8 @@ import Waveform from './components/Waveform.jsx';
 import VoiceBubble from './components/VoiceBubble.jsx';
 import Recorder from './components/Recorder.jsx';
 import ReportDialog from './components/ReportDialog.jsx';
+import Landing from './components/Landing.jsx';
+import OnlineStatus from './components/OnlineStatus.jsx';
 
 const prompts = [
   'What’s a small thing that made your day?',
@@ -172,175 +170,6 @@ function LegalPage({ privacy }) {
       </main>
       <Footer />
     </div>
-  );
-}
-
-function Landing({ chat, adult, setAdult, onStart, cooldown }) {
-  return (
-    <>
-      <section className="landing-hero">
-        <div className="hero-copy">
-          <div className="eyebrow hero-eyebrow">
-            <span className="tiny-line" /> A DIFFERENT WAY TO SAY HELLO
-          </div>
-          <h1>
-            Less scrolling.
-            <br />
-            More <span className="serif-accent">soul.</span>
-          </h1>
-          <p className="hero-description">
-            A stranger is just a voice you haven’t met yet.
-            <br className="desktop-break" /> Send a voice note. Listen. See where it goes.
-          </p>
-          <div className="hero-tags">
-            <span>
-              <UserRound size={14} /> Anonymous
-            </span>
-            <i />
-            <span>
-              <Mic size={14} /> Voice notes only
-            </span>
-            <i />
-            <span>
-              <LockKeyhole size={14} /> Nothing saved
-            </span>
-          </div>
-          <div className="start-block" id="start">
-            <label className="age-confirm">
-              <input
-                type="checkbox"
-                checked={adult}
-                onChange={(event) => setAdult(event.target.checked)}
-              />
-              <span className="custom-checkbox">
-                <Check size={13} />
-              </span>
-              <span>
-                I’m 18 or older and agree to the{' '}
-                <a href="/terms" onClick={(event) => event.stopPropagation()}>
-                  Terms
-                </a>
-                .
-              </span>
-            </label>
-            <button
-              className="primary-button start-button"
-              onClick={onStart}
-              disabled={!adult || !chat.connected || chat.busy || cooldown > 0}
-            >
-              {chat.busy ? (
-                <>
-                  <LoaderCircle size={20} className="spin" /> Getting ready…
-                </>
-              ) : (
-                <>
-                  <Mic size={20} /> {cooldown > 0 ? `Try again in ${cooldown}s` : 'Start'}{' '}
-                  <ArrowRight size={20} className="ml-auto" />
-                </>
-              )}
-            </button>
-            <p className="start-caption">One voice. One stranger. A fresh perspective.</p>
-          </div>
-        </div>
-        <div className="voice-art" aria-hidden="true">
-          <div className="art-topline">
-            <span>
-              <span className="small-dot" /> A LITTLE MORE HUMAN
-            </span>
-            <span>VOL. 01</span>
-          </div>
-          <div className="orbit orbit-one" />
-          <div className="orbit orbit-two" />
-          <div className="orbit orbit-three" />
-          <div className="art-grain" />
-          <div className="floating-note note-left">
-            <AudioLines size={20} />
-            <span>
-              Every voice
-              <br />
-              <strong>has a story.</strong>
-            </span>
-          </div>
-          <div className="mic-orb">
-            <Mic size={73} strokeWidth={1.25} />
-            <span className="orb-spark">
-              <Sparkles size={20} />
-            </span>
-          </div>
-          <div className="floating-note note-right">
-            <span className="note-wave">
-              <Waveform />
-            </span>
-            <span>Take your time.</span>
-          </div>
-          <div className="art-caption">
-            <span className="art-small">PRESS RECORD. BE YOURSELF.</span>
-            <p>
-              Good things start
-              <br />
-              with a little <em>hello.</em>
-            </p>
-          </div>
-          <div className="art-bottomline">
-            <span>JUST VOICE. JUST YOU.</span>
-            <ArrowDown size={15} />
-          </div>
-        </div>
-      </section>
-      <div className="landing-safety">
-        <SafetyNotice />
-        <span>
-          <Headphones size={14} /> Headphones make it better
-        </span>
-      </div>
-      <section className="how-section" id="how-it-works" aria-labelledby="how-title">
-        <div className="how-heading">
-          <span className="eyebrow">A HELLO, WITHOUT THE HASSLE</span>
-          <h2 id="how-title">A connection in three little steps.</h2>
-        </div>
-        <div className="step-grid">
-          <article>
-            <span className="step-number">01</span>
-            <div>
-              <span className="step-icon">
-                <Shuffle size={20} />
-              </span>
-              <h3>Meet someone new</h3>
-              <p>
-                We’ll pair you with a random stranger. <br />
-                An open mind is all you need.
-              </p>
-            </div>
-          </article>
-          <article>
-            <span className="step-number">02</span>
-            <div>
-              <span className="step-icon">
-                <AudioLines size={20} />
-              </span>
-              <h3>Let your voice do the talking</h3>
-              <p>
-                Send voice notes, up to 60 seconds. <br />
-                Listen and reply at your own pace.
-              </p>
-            </div>
-          </article>
-          <article>
-            <span className="step-number">03</span>
-            <div>
-              <span className="step-icon">
-                <Compass size={20} />
-              </span>
-              <h3>Stay a while. Or wander on.</h3>
-              <p>
-                Enjoy the conversation, or tap Next. <br />
-                There’s always another hello.
-              </p>
-            </div>
-          </article>
-        </div>
-      </section>
-    </>
   );
 }
 
@@ -608,7 +437,7 @@ function ChatApp() {
   };
 
   return (
-    <div className={`site-shell ${isMatched ? 'in-chat' : ''}`}>
+    <div className={`site-shell ${isMatched ? 'in-chat' : isLanding ? 'home-page' : ''}`}>
       <header className="site-header">
         <Brand
           onClick={(event) => {
@@ -622,18 +451,11 @@ function ChatApp() {
             Your privacy <ArrowRight size={12} />
           </a>
         </nav>
-        <div className="online-badge" aria-live="polite">
-          <span className={`online-dot ${chat.connected ? 'is-online' : ''}`} />
-          <span>
-            {chat.connected && chat.online !== null ? (
-              <>
-                <strong>{chat.online}</strong> people online
-              </>
-            ) : (
-              'Connecting…'
-            )}
-          </span>
-        </div>
+        <OnlineStatus
+          connected={chat.connected}
+          online={chat.online}
+          connectionState={chat.connectionState}
+        />
       </header>
       {chat.error && (
         <div className="error-banner" role="alert">

@@ -6,19 +6,19 @@ The frontend is React + Vite + Tailwind CSS. The separate `server/` app uses Nod
 
 ## Quick start
 
-Install **Node.js 24 LTS** and npm. From this folder:
+Install **Node.js 24 LTS** and npm. Get the code first:
+
+```sh
+git clone https://github.com/yasintmx7/hellostranger.git
+cd hellostranger
+```
+
+Then install both services and start them together:
 
 ```sh
 npm install
 npm --prefix server install
 npm run dev
-```
-
-To get the code from GitHub first:
-
-```sh
-git clone https://github.com/yasintmx7/hellostranger.git
-cd hellostranger
 ```
 
 Open **http://localhost:5173**. The realtime server runs at **http://localhost:3001**; its health endpoint is `/health`.
@@ -44,17 +44,22 @@ For a real conversation, open two tabs (or use two devices over HTTPS), confirm 
 
 ## Environment variables
 
-| Variable           | Where                            | Default / example                                                                            |
-| ------------------ | -------------------------------- | -------------------------------------------------------------------------------------------- |
-| `VITE_SERVER_URL`  | Frontend `.env` / Vercel         | `http://localhost:3001`; production: `https://your-service.onrender.com`                     |
-| `PORT`             | `server/.env` / hosting platform | `3001`; Render supplies it automatically                                                     |
-| `CLIENT_ORIGINS`   | Server                           | Comma-separated exact origins. Locally: `http://localhost:5173,http://127.0.0.1:5173`        |
-| `TRUST_PROXY_HOPS` | Server                           | `0` for direct/local access; `1` for one trusted proxy, such as a standard Render deployment |
-| `NODE_ENV`         | Server                           | Set to `production` on the host                                                              |
+| Variable           | Where                               | Default / example                                                                                     |
+| ------------------ | ----------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `VITE_SERVER_URL`  | Frontend `.env.production` / Vercel | Empty locally (same-origin Vite proxy); production: `https://hellostranger-voice-server.onrender.com` |
+| `DEV_SERVER_URL`   | Vite development process            | Optional proxy target override; defaults to `http://127.0.0.1:3001`                                   |
+| `PORT`             | `server/.env` / hosting platform    | `3001`; Render supplies it automatically                                                              |
+| `CLIENT_ORIGINS`   | Server                              | Comma-separated exact origins. Locally: `http://localhost:5173,http://127.0.0.1:5173`                 |
+| `TRUST_PROXY_HOPS` | Server                              | `0` for direct/local access; `1` for one trusted proxy, such as a standard Render deployment          |
+| `NODE_ENV`         | Server                              | Set to `production` on the host                                                                       |
 
 An origin has a scheme and host, with a port if needed, and **no path or trailing slash**. Example: `https://hellostranger-example.vercel.app`. Production startup requires an explicit `CLIENT_ORIGINS`. Add exact Vercel preview origins separately if you want them to connect.
 
 `VITE_SERVER_URL` is public and baked into the frontend at build time. Changing it requires a rebuild/redeploy. No API keys are needed.
+
+This repository's public deployment uses [hellostranger-lovat.vercel.app](https://hellostranger-lovat.vercel.app) for the frontend and [hellostranger-voice-server.onrender.com](https://hellostranger-voice-server.onrender.com) for the relay. `.env.production` contains only the public relay origin, so a Vercel build connects to the correct service automatically. It contains no secrets. A Vercel environment variable overrides that file if you deploy your own relay.
+
+Production never falls back to a visitor's localhost. A missing or invalid relay URL shows a clear unavailable state without making local-network requests. Development routes Socket.IO through Vite's `/socket.io` proxy, so browser previews only need access to the frontend's port.
 
 ## Deploy the server to Render
 
@@ -64,17 +69,17 @@ An origin has a scheme and host, with a port if needed, and **no path or trailin
 4. Choose the Free plan for a demo. Set `NODE_VERSION=24`, `NODE_ENV=production`, `TRUST_PROXY_HOPS=1`, and `CLIENT_ORIGINS=https://your-frontend.vercel.app`.
 5. Set the health-check path to `/health` and deploy. Copy your service’s public HTTPS URL.
 
-Alternatively, use the included `render.yaml` as a Render Blueprint and fill in `CLIENT_ORIGINS`. If this app sits in a subfolder of a larger repository, adjust the Blueprint and dashboard root directory accordingly.
+Alternatively, use the included `render.yaml` as a Render Blueprint. Its `CLIENT_ORIGINS` is set to this repository's Vercel origin; replace it for a fork. If this app sits in a subfolder of a larger repository, adjust the Blueprint and dashboard root directory accordingly.
 
 `@ffprobe-installer/ffprobe` installs a native ffprobe executable for the host OS. Keep optional npm dependencies enabled: **do not use `--omit=optional`**. This executable reads audio from stdin to validate the actual clip duration; it never saves an audio file. No system ffmpeg installation, database, or persistent disk is needed.
 
-Render free web services can sleep after inactivity. The frontend reconnects and displays a waking-up notice; the first connection can take about a minute. Restarts and spin-downs clear the queue and all conversations. See [Render’s Node guide](https://render.com/docs/deploy-node-express-app) and [free service limits](https://render.com/docs/free).
+Render free web services can sleep after inactivity. The frontend reconnects automatically and offers an inline Retry action when it cannot reach the relay; the first connection can take about a minute. Restarts and spin-downs clear the queue and all conversations. See [Render’s Node guide](https://render.com/docs/deploy-node-express-app) and [free service limits](https://render.com/docs/free).
 
 ## Deploy the frontend to Vercel
 
 1. Import the same repository into Vercel.
 2. Use the root of **this app** as the project root, select **Vite**, and use `npm run build` with output directory `dist`.
-3. Set `VITE_SERVER_URL` to the Render HTTPS URL, without a trailing slash.
+3. This repository's `.env.production` already contains its public Render origin. For your own service, replace it or set `VITE_SERVER_URL` in Vercel to the new Render HTTPS URL, without a trailing slash.
 4. Deploy. Add the resulting exact Vercel origin to Render’s `CLIENT_ORIGINS` and redeploy/restart the server.
 5. If either URL changed, update the opposite service’s environment and redeploy it.
 
@@ -99,11 +104,13 @@ Microphone access requires **HTTPS**, except on `localhost`. A plain `http://192
 
 ```text
 src/
-  App.jsx                    Landing, queue, chat, and placeholder legal pages
+  App.jsx                    Queue, chat, header, and placeholder legal pages
+  serverConfig.js            Validates relay origins; prevents production localhost fallback
   audio.js                   Browser audio capabilities and time formatting
   hooks/useChat.js           Socket events, state, delivery receipts, Blob cleanup
   hooks/useRecorder.js       Microphone lifecycle, MediaRecorder, cancellation
-  components/                Voice bubble, mic controls, report dialog, waveform
+  components/                Homepage, connection badge, voice bubble, mic controls, report dialog
+  home.css                   Homepage layout and accessible touch controls
   styles.css                 Tailwind + responsive dark theme
 server/
   src/index.js               Environment loading and server startup
@@ -112,6 +119,7 @@ server/
   src/limits.js              Sliding-window limits and shared server constants
   test/                     Node integration tests and synthetic audio fixtures
 tests/chat.spec.js            Real two-browser recording and UI tests
+tests/serverConfig.unit.js    Production and development relay configuration regression checks
 vercel.json                   Frontend routing and response headers
 render.yaml                   Backend deployment Blueprint
 ```

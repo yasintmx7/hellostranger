@@ -24,7 +24,12 @@ export default defineConfig({
     {
       command: 'npm run dev:web -- --host 127.0.0.1 --port 5174 --bypass-lock',
       url: 'http://127.0.0.1:5174',
-      env: { VITE_SERVER_URL: 'http://localhost:3101' },
+      env: { VITE_SERVER_URL: '', DEV_SERVER_URL: 'http://127.0.0.1:3101' },
+    },
+    {
+      command: 'npm run build && npm run preview -- --host 127.0.0.1 --port 4175',
+      url: 'http://127.0.0.1:4175',
+      env: { VITE_SERVER_URL: '' },
     },
   ],
 });

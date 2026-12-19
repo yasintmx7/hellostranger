@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import { getCapabilities, MAX_AUDIO_BYTES, microphoneError } from '../audio.js';
+import { resolveServerConfig } from '../serverConfig.js';
 
-const SERVER_URL = import.meta.env.VITE_SERVER_URL || 'http://localhost:3001';
+const serverConfig = resolveServerConfig(import.meta.env.VITE_SERVER_URL, import.meta.env.DEV);
 
 export function useChat() {
   const socketRef = useRef(null);
@@ -12,6 +13,9 @@ export function useChat() {
   const resetAudio = useRef(() => {});
   const operation = useRef(0);
   const [connected, setConnected] = useState(false);
+  const [connectionState, setConnectionState] = useState(
+    serverConfig.available ? 'connecting' : 'unavailable',
+  );
   const [online, setOnline] = useState(null);
   const [status, setStatus] = useState('landing');
   const [session, setSession] = useState(null);
@@ -61,7 +65,15 @@ export function useChat() {
   );
 
   useEffect(() => {
-    const socket = io(SERVER_URL, {
+    if (!serverConfig.available) {
+      // This belongs in developer diagnostics, not the visitor-facing page.
+      console.warn(
+        'Hello Stranger: set VITE_SERVER_URL to the public HTTPS relay origin and redeploy the frontend.',
+      );
+      return;
+    }
+    // In development, the Vite proxy keeps traffic on the page's own origin.
+    const socket = io(serverConfig.url, {
       reconnectionDelay: 1000,
       reconnectionDelayMax: 5000,
       timeout: 20_000,
@@ -69,15 +81,18 @@ export function useChat() {
     socketRef.current = socket;
     socket.on('connect', () => {
       setConnected(true);
+      setConnectionState('connected');
       setError('');
     });
     socket.on('connect_error', () => {
       setConnected(false);
-      setError('The chat server is waking up or unavailable. We’re trying to reconnect…');
+      setOnline(null);
+      setConnectionState('offline');
     });
     socket.on('disconnect', () => {
       operation.current++;
       setConnected(false);
+      setConnectionState('reconnecting');
       setOnline(null);
       setBusy(false);
       clearSession();
@@ -140,6 +155,13 @@ export function useChat() {
     };
   }, [clearMessages, clearSession, updateMessages]);
 
+  const retryConnection = useCallback(() => {
+    if (!serverConfig.available || socketRef.current?.connected) return;
+    setConnectionState('connecting');
+    socketRef.current?.disconnect();
+    socketRef.current?.connect();
+  }, []);
+
   const showFailure = useCallback((result) => {
     setError(result.message || 'Something went wrong. Please try again.');
     if (result.retryAfterMs) setRetryAt(Date.now() + result.retryAfterMs);
@@ -148,6 +170,10 @@ export function useChat() {
   const find = useCallback(
     async (prepare, next = false) => {
       if (busy) return;
+      if (!socketRef.current?.connected) {
+        setConnectionState(serverConfig.available ? 'offline' : 'unavailable');
+        return;
+      }
       const thisOperation = ++operation.current;
       setBusy(true);
       setError('');
@@ -289,6 +315,8 @@ export function useChat() {
   );
   return {
     connected,
+    connectionState,
+    retryConnection,
     online,
     status,
     session,

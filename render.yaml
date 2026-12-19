@@ -15,4 +15,4 @@ services:
       - key: TRUST_PROXY_HOPS
         value: '1'
       - key: CLIENT_ORIGINS
-        sync: false
+        value: https://hellostranger-lovat.vercel.app
