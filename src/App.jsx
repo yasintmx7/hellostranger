@@ -58,7 +58,7 @@ function SafetyNotice() {
   return (
     <p className="safety-notice">
       <ShieldCheck size={15} />
-      <span>Do not share personal info. Voice messages are not saved.</span>
+      <span>Do not share personal info. Messages are not saved.</span>
     </p>
   );
 }
@@ -259,6 +259,13 @@ function StatusScreen({ chat, onFind, onEnd, cooldown }) {
 
 function ChatScreen({ chat, recorder, onNext, onEnd, onReport }) {
   const bottom = useRef(null);
+  const [draft, setDraft] = useState('');
+  useEffect(() => {
+    const mark = () => { if (document.visibilityState === 'visible') chat.messages.filter(m => m.kind === 'text' && !m.mine && !m.read).forEach(m => chat.played(m.id)); };
+    mark();
+    document.addEventListener('visibilitychange', mark);
+    return () => document.removeEventListener('visibilitychange', mark);
+  }, [chat.messages, chat.played]);
   useEffect(() => {
     bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [chat.messages.length, chat.peerRecording]);
@@ -271,9 +278,9 @@ function ChatScreen({ chat, recorder, onNext, onEnd, onReport }) {
             <span />
           </div>
           <div className="stranger-title">
-            <h2>A new stranger</h2>
+            <h2>{chat.session?.groupSize === 3 ? 'Group conversation' : 'A new stranger'}</h2>
             <p>
-              <span className="small-dot" /> Connected · voice notes only
+              <span className="small-dot" /> Connected · {chat.session?.groupSize || 2} people
             </p>
           </div>
           <div className="chat-actions">
@@ -306,7 +313,7 @@ function ChatScreen({ chat, recorder, onNext, onEnd, onReport }) {
           <div className="connection-divider">
             <span />
             <p>
-              <LockKeyhole size={12} /> JUST THE TWO OF YOU
+              <LockKeyhole size={12} /> {chat.session?.groupSize === 3 ? 'THREE STRANGERS' : 'JUST THE TWO OF YOU'}
             </p>
             <span />
           </div>
@@ -317,16 +324,20 @@ function ChatScreen({ chat, recorder, onNext, onEnd, onReport }) {
               </div>
               <h3>A little hello goes a long way.</h3>
               <p>
-                Be the first to send a voice note.
+                Send a message or a voice note.
                 <br />
                 Your conversation starts with you.
               </p>
             </div>
           )}
           {chat.messages.map((message) => (
-            <VoiceBubble
+            message.kind === 'text' ? <div key={message.id} className={`voice-row ${message.mine ? 'mine' : 'theirs'}`}>
+              <div className="voice-label">{message.mine ? 'YOU' : message.sender || 'STRANGER'}</div>
+              <div className="text-bubble">{message.text}</div>
+              {message.mine && <div className="delivery-state">{message.seen ? (chat.session?.groupSize === 3 ? 'Seen by ' + message.seen : 'Seen') : message.state === 'sent' ? 'Sent' : message.state === 'failed' ? <button onClick={() => chat.sendText(message.text, message.id)}>Failed · Retry</button> : 'Sending…'}</div>}
+            </div> : <VoiceBubble
               key={message.id}
-              message={message}
+              message={{ ...message, groupSize: chat.session?.groupSize }}
               onRetry={chat.send}
               onPlayed={chat.played}
             />
@@ -339,6 +350,10 @@ function ChatScreen({ chat, recorder, onNext, onEnd, onReport }) {
           )}
           <div ref={bottom} />
         </div>
+        <form className="text-composer" onSubmit={event => { event.preventDefault(); if (draft.trim()) { chat.sendText(draft); setDraft(''); } }}>
+          <input aria-label="Text message" placeholder="Write a message…" maxLength={2000} value={draft} onChange={event => setDraft(event.target.value)} />
+          <button type="submit" disabled={!draft.trim() || !chat.connected} aria-label="Send text message"><ArrowRight size={20} /></button>
+        </form>
         <Recorder
           recorder={recorder}
           mimeType={chat.session?.recordingMimeType}

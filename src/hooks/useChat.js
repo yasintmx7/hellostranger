@@ -12,6 +12,7 @@ export function useChat() {
   const receivedIds = useRef(new Set());
   const resetAudio = useRef(() => {});
   const operation = useRef(0);
+  const [groupSize, setGroupSize] = useState(2);
   const [connected, setConnected] = useState(false);
   const [connectionState, setConnectionState] = useState(
     serverConfig.available ? 'connecting' : 'unavailable',
@@ -31,7 +32,7 @@ export function useChat() {
     setMessages(messagesRef.current);
   }, []);
   const clearMessages = useCallback(() => {
-    messagesRef.current.forEach((message) => URL.revokeObjectURL(message.url));
+    messagesRef.current.forEach((message) => { if (message.url) URL.revokeObjectURL(message.url); });
     messagesRef.current = [];
     receivedIds.current.clear();
     setMessages([]);
@@ -123,6 +124,15 @@ export function useChat() {
     socket.on('recording', ({ sessionId, active }) => {
       if (sessionRef.current?.sessionId === sessionId) setPeerRecording(active);
     });
+    socket.on('message:seen', ({ sessionId, id, count }) => {
+      if (sessionRef.current?.sessionId !== sessionId) return;
+      updateMessages(items => items.map(item => item.mine && item.id === id ? { ...item, seen: count } : item));
+    });
+    socket.on('text:receive', (message) => {
+      if (sessionRef.current?.sessionId !== message.sessionId || receivedIds.current.has(message.id)) return;
+      receivedIds.current.add(message.id);
+      updateMessages(items => [...items, { ...message, mine: false, kind: 'text', state: 'sent' }]);
+    });
     socket.on('voice:receive', (clip, receipt) => {
       if (
         sessionRef.current?.sessionId !== clip.sessionId ||
@@ -138,6 +148,7 @@ export function useChat() {
         ...messages,
         {
           id: clip.id,
+          sender: clip.sender,
           blob,
           url: URL.createObjectURL(blob),
           durationMs: clip.durationMs,
@@ -191,6 +202,7 @@ export function useChat() {
         if (next) clearSession();
         const result = await request(next ? 'match:next' : 'match:join', {
           adultConfirmed: true,
+          groupSize,
           capabilities,
           sessionId: oldSession?.sessionId,
         });
@@ -210,7 +222,7 @@ export function useChat() {
         if (thisOperation === operation.current) setBusy(false);
       }
     },
-    [busy, clearSession, request, showFailure],
+    [busy, clearSession, request, showFailure, groupSize],
   );
 
   const end = useCallback(async () => {
@@ -306,14 +318,24 @@ export function useChat() {
     [busy, clearSession, request, showFailure],
   );
 
-  const played = useCallback(
-    (id) =>
-      updateMessages((messages) =>
-        messages.map((item) => (item.id === id ? { ...item, unplayed: false } : item)),
-      ),
-    [updateMessages],
-  );
+  const played = useCallback((id) => {
+    const item = messagesRef.current.find(message => message.id === id);
+    if (!item || item.mine || item.read || !sessionRef.current) return;
+    updateMessages(items => items.map(message => message.id === id ? { ...message, unplayed: false, read: true } : message));
+    socketRef.current?.emit('message:seen', { id, sessionId: sessionRef.current.sessionId });
+  }, [updateMessages]);
+  const sendText = useCallback(async (text, existingId) => {
+    const match = sessionRef.current;
+    text = text.trim();
+    if (!match || !text || text.length > 2000) return;
+    const id = existingId || crypto.randomUUID();
+    updateMessages(items => existingId ? items.map(item => item.id === id ? { ...item, state: 'sending' } : item) : [...items, { id, text, kind: 'text', mine: true, state: 'sending' }]);
+    const result = await request('text:send', { id, text, sessionId: match.sessionId });
+    if (sessionRef.current?.sessionId !== match.sessionId) return;
+    updateMessages(items => items.map(item => item.id === id ? { ...item, state: result.ok ? 'sent' : 'failed' } : item));
+  }, [request, updateMessages]);
   return {
+    groupSize, setGroupSize, sendText,
     connected,
     connectionState,
     retryConnection,

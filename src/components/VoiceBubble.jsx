@@ -38,7 +38,7 @@ export default function VoiceBubble({ message, onRetry, onPlayed }) {
   return (
     <div className={`voice-row ${message.mine ? 'mine' : 'theirs'}`}>
       <div className="voice-label">
-        {message.mine ? 'YOU' : 'STRANGER'}
+        {message.mine ? 'YOU' : message.sender || 'STRANGER'}
         {message.unplayed && <span className="unplayed">New</span>}
       </div>
       <div className={`voice-bubble ${message.state === 'failed' ? 'failed' : ''}`}>
@@ -81,7 +81,7 @@ export default function VoiceBubble({ message, onRetry, onPlayed }) {
         )}
         {message.state === 'sent' && message.mine && (
           <>
-            <CheckCheck size={13} /> Sent
+            <CheckCheck size={13} /> {message.seen ? (message.groupSize === 3 ? 'Seen by ' + message.seen : 'Seen') : 'Sent'}
           </>
         )}
         {message.state === 'failed' && (

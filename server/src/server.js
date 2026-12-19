@@ -53,12 +53,13 @@ export function createChatServer({
 
   const peerOf = (socket, sessionId) => {
     if (!sessionId || socket.data.sessionId !== sessionId) return null;
-    const peer = io.sockets.sockets.get(socket.data.peerId);
-    return peer?.connected && peer.data.sessionId === sessionId && peer.data.peerId === socket.id
-      ? peer
-      : null;
+    return peersOf(socket, sessionId)[0] || null;
   };
 
+  const peersOf = (socket, sessionId) => !sessionId || socket.data.sessionId !== sessionId ? [] :
+    [...(io.sockets.adapter.rooms.get(`chat:${sessionId}`) || [])]
+      .filter(id => id !== socket.id).map(id => io.sockets.sockets.get(id))
+      .filter(peer => peer?.connected && peer.data.sessionId === sessionId);
   function reset(socket) {
     waiting.delete(socket.id);
     clearTimeout(socket.data.recordingTimer);
@@ -67,17 +68,18 @@ export function createChatServer({
     socket.data.peerId = null;
     socket.data.recordingMimeType = null;
     socket.data.deliveries?.clear();
+    socket.data.receipts?.clear();
   }
 
   function endChat(socket, reason) {
     const sessionId = socket.data.sessionId;
-    const peer = peerOf(socket, sessionId);
+    const peers = peersOf(socket, sessionId);
     reset(socket);
-    if (peer) {
+    for (const peer of peers) {
       reset(peer);
       peer.emit('session:ended', { sessionId, reason });
     }
-    return peer;
+    return peers[0];
   }
 
   // Choose a recorder format that the *other* browser knows how to play.
@@ -117,6 +119,7 @@ export function createChatServer({
         failure('MATCH_LIMIT', 'You have tried 10 matches. Take a short break.', quota),
       );
     socket.data.capabilities = capabilities;
+    socket.data.groupSize = payload.groupSize === 3 ? 3 : 2;
     const candidates = [...waiting]
       .map((id) => io.sockets.sockets.get(id))
       .filter(
@@ -124,30 +127,34 @@ export function createChatServer({
           peer?.connected &&
           peer.id !== socket.id &&
           !peer.data.sessionId &&
+          peer.data.groupSize === socket.data.groupSize &&
           formatsFor(capabilities, peer.data.capabilities) &&
           formatsFor(peer.data.capabilities, capabilities),
       );
-    const peer = candidates[Math.floor(Math.random() * candidates.length)];
-    if (!peer) {
+    const compatible = group => group.every(current => current.data.capabilities.recordingTypes.some(type => group.every(other => other === current || other.data.capabilities.playbackTypes.includes(type))));
+    const shuffled = candidates.sort(() => Math.random() - 0.5);
+    let group = null;
+    for (let i = 0; i < shuffled.length && !group; i++) {
+      if (socket.data.groupSize === 2) group = [socket, shuffled[i]];
+      else for (let j = i + 1; j < shuffled.length; j++) {
+        const trial = [socket, shuffled[i], shuffled[j]];
+        if (compatible(trial)) { group = trial; break; }
+      }
+    }
+    if (!group) {
       waiting.add(socket.id);
       socket.emit('match:waiting');
       return respond(callback, { ok: true, state: 'waiting' });
     }
-    waiting.delete(peer.id);
     const sessionId = randomUUID();
-    for (const [current, other] of [
-      [socket, peer],
-      [peer, socket],
-    ]) {
+    group.forEach((current, index) => {
+      waiting.delete(current.id);
       current.data.sessionId = sessionId;
-      current.data.peerId = other.id;
-      current.data.recordingMimeType = formatsFor(
-        current.data.capabilities,
-        other.data.capabilities,
-      );
+      current.data.label = 'Stranger ' + (index + 1);
+      current.data.recordingMimeType = current.data.capabilities.recordingTypes.find(type => group.every(other => other === current || other.data.capabilities.playbackTypes.includes(type)));
       current.join(`chat:${sessionId}`);
-      current.emit('match:found', { sessionId, recordingMimeType: current.data.recordingMimeType });
-    }
+    });
+    for (const current of group) current.emit('match:found', { sessionId, groupSize: group.length, recordingMimeType: current.data.recordingMimeType });
     respond(callback, { ok: true, state: 'matched' });
   }
 
@@ -155,6 +162,7 @@ export function createChatServer({
     socket.data.ip = proxyaddr(socket.request, (_address, hop) => hop < proxyHops);
     socket.data.voiceAttempts = [];
     socket.data.eventAttempts = [];
+    socket.data.receipts = new Map();
     socket.data.deliveries = new Map(); // IDs only: no audio cache or message history.
     io.emit('online:count', io.sockets.sockets.size);
 
@@ -184,17 +192,38 @@ export function createChatServer({
       const peer = peerOf(socket, payload?.sessionId);
       if (!peer || typeof payload.active !== 'boolean') return;
       clearTimeout(socket.data.recordingTimer);
-      peer.emit('recording', { sessionId: payload.sessionId, active: payload.active });
+      for (const other of peersOf(socket, payload.sessionId)) other.emit('recording', { sessionId: payload.sessionId, active: payload.active, sender: socket.data.label });
       if (payload.active) {
         socket.data.recordingTimer = setTimeout(() => {
-          peerOf(socket, payload.sessionId)?.emit('recording', {
+          for (const other of peersOf(socket, payload.sessionId)) other.emit('recording', {
             sessionId: payload.sessionId,
-            active: false,
+            active: false, sender: socket.data.label,
           });
         }, MAX_DURATION_MS + 1000);
       }
     });
 
+    function remember(id, kind) {
+      if (socket.data.receipts.size >= 200) socket.data.receipts.delete(socket.data.receipts.keys().next().value);
+      socket.data.receipts.set(id, { kind, seen: new Set() });
+    }
+    socket.on('message:seen', payload => {
+      for (const sender of peersOf(socket, payload?.sessionId)) {
+        const entry = sender.data.receipts.get(payload.id);
+        if (!entry || entry.seen.has(socket.id)) continue;
+        entry.seen.add(socket.id);
+        sender.emit('message:seen', { sessionId: payload.sessionId, id: payload.id, count: entry.seen.size });
+      }
+    });
+    socket.on('text:send', (payload, callback) => {
+      const peers = peersOf(socket, payload?.sessionId);
+      if (!peers.length || typeof payload.id !== 'string' || !/^[a-f0-9-]{36}$/i.test(payload.id) || typeof payload.text !== 'string' || !payload.text.trim() || payload.text.length > 2000)
+        return respond(callback, failure('INVALID_TEXT', 'Send a message of up to 2000 characters.'));
+      if (socket.data.receipts.has(payload.id)) return respond(callback, { ok: true });
+      remember(payload.id, 'text');
+      for (const peer of peers) peer.emit('text:receive', { id: payload.id, sessionId: payload.sessionId, text: payload.text.trim(), sender: socket.data.label });
+      respond(callback, { ok: true });
+    });
     socket.on('voice:send', async (payload, callback) => {
       const peer = peerOf(socket, payload?.sessionId);
       if (!peer)
@@ -238,32 +267,15 @@ export function createChatServer({
         const actualDuration = await inspectAudio(audio, mimeType);
         if (peerOf(socket, sessionId) !== peer)
           return respond(callback, failure('STALE_SESSION', 'That conversation has ended.'));
-        peer.timeout(deliveryTimeout).emit(
-          'voice:receive',
-          {
-            id,
-            sessionId,
-            mimeType,
-            durationMs: actualDuration,
-            audio,
-          },
-          (error, receipt) => {
-            // An old acknowledgement must never touch a new session.
-            if (socket.data.sessionId !== sessionId)
-              return respond(callback, failure('STALE_SESSION', 'That conversation has ended.'));
-            const delivered = !error && receipt?.ok === true;
-            socket.data.deliveries.set(id, delivered ? 'delivered' : 'failed');
-            respond(
-              callback,
-              delivered
-                ? { ok: true, id, durationMs: actualDuration }
-                : failure(
-                    'DELIVERY_FAILED',
-                    'Delivery was not confirmed. Tap retry; duplicate clips are ignored.',
-                  ),
-            );
-          },
-        );
+        const peers = peersOf(socket, sessionId);
+        if (!socket.data.receipts.has(id)) remember(id, 'voice');
+        const results = await Promise.all(peers.map(other => new Promise(resolve => {
+          other.timeout(deliveryTimeout).emit('voice:receive', { id, sessionId, mimeType, durationMs: actualDuration, audio, sender: socket.data.label }, (error, receipt) => resolve(!error && receipt?.ok === true));
+        })));
+        if (socket.data.sessionId !== sessionId) return respond(callback, failure('STALE_SESSION', 'That conversation has ended.'));
+        const delivered = results.every(Boolean);
+        socket.data.deliveries.set(id, delivered ? 'delivered' : 'failed');
+        respond(callback, delivered ? { ok: true, id, durationMs: actualDuration } : failure('DELIVERY_FAILED', 'Delivery was not confirmed. Tap retry.'));
       } catch (error) {
         if (socket.data.sessionId === sessionId) socket.data.deliveries.set(id, 'failed');
         respond(callback, failure('INVALID_AUDIO', error.message));

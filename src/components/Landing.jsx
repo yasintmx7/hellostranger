@@ -46,7 +46,7 @@ export default function Landing({ chat, adult, setAdult, onStart, cooldown }) {
           <Mic size={35} strokeWidth={1.5} />
         </span>
         <h1 id="home-title">Say hello, stranger.</h1>
-        <p className="home-tagline">Voice notes. One stranger at a time.</p>
+        <p className="home-tagline">Voice notes and messages. Meet someone new.</p>
         <div className="home-start">
           <label className="home-consent">
             <input
@@ -65,6 +65,9 @@ export default function Landing({ chat, adult, setAdult, onStart, cooldown }) {
               .
             </span>
           </label>
+          <div className="chat-mode" aria-label="Conversation size">
+            {[2, 3].map(size => <button key={size} type="button" aria-pressed={chat.groupSize === size} onClick={() => chat.setGroupSize(size)}>{size === 2 ? 'One-to-one' : 'Group of 3'}</button>)}
+          </div>
           <button
             className="primary-button home-start-button"
             onClick={onStart}
@@ -94,7 +97,7 @@ export default function Landing({ chat, adult, setAdult, onStart, cooldown }) {
       </div>
       <p className="home-safety-line">
         <ShieldCheck size={14} />
-        <span>Do not share personal info. Voice messages are not saved.</span>
+        <span>Do not share personal info. Messages are not saved.</span>
       </p>
     </section>
   );
