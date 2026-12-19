@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import { getCapabilities, MAX_AUDIO_BYTES, microphoneError } from '../audio.js';
-import { createPhotoTransport } from '../photoTransport.js';
-import { MAX_PHOTO_MESSAGES, PHOTO_TTL } from '../photoProtocol.js';
+import { MAX_PHOTO_MESSAGES, PHOTO_TTL, validPhotoBytes } from '../photoProtocol.js';
 import { resolveServerConfig } from '../serverConfig.js';
 
 const serverConfig = resolveServerConfig(import.meta.env.VITE_SERVER_URL, import.meta.env.DEV);
@@ -12,8 +11,6 @@ export function useChat() {
   const sessionRef = useRef(null);
   const messagesRef = useRef([]);
   const receivedIds = useRef(new Set());
-  const photoRef = useRef(null);
-  const photoKey = useRef(null);
   const photoSendingRef = useRef(false);
   const [photoSending, setPhotoSending] = useState(false);
   const [photoStatus, setPhotoStatus] = useState({ enabled: false, count: 0, state: 'off' });
@@ -40,9 +37,6 @@ export function useChat() {
     setMessages(messagesRef.current);
   }, []);
   const clearPhotos = useCallback(() => {
-    photoRef.current?.close();
-    photoRef.current = null;
-    photoKey.current = null;
     photoSendingRef.current = false;
     setPhotoSending(false);
     updateMessages(items => items.filter(item => {
@@ -156,7 +150,7 @@ export function useChat() {
     socket.on('match:waiting', () => setStatus('waiting'));
     socket.on('match:found', (match) => {
       clearPhotos();
-      setPhotoStatus({ enabled: false, count: 0, state: 'off' });
+      setPhotoStatus({ enabled: true, count: match.groupSize, state: 'ready' });
       clearMessages();
       sessionRef.current = match;
       setSession(match);
@@ -166,37 +160,10 @@ export function useChat() {
       setNotice('');
       setStatus('matched');
     });
-    socket.on('photo:status', ({ sessionId, enabled, enabledCount, key }) => {
-      const match = sessionRef.current;
-      if (match?.sessionId !== sessionId) return;
-      if (!key) {
-        if (photoKey.current) clearPhotos();
-        setPhotoStatus({ enabled, count: enabledCount, state: enabled ? 'waiting' : 'off' });
-        return;
-      }
-      if (!enabled || !match.self || !Array.isArray(match.peers)) return;
-      if (photoKey.current === key) {
-        setPhotoStatus(previous => ({ ...previous, enabled, count: enabledCount }));
-        return;
-      }
-      clearPhotos();
-      photoKey.current = key;
-      setPhotoStatus({ enabled, count: enabledCount, state: 'connecting' });
-      photoRef.current = createPhotoTransport({
-        match, key,
-        signal: payload => socket.emit('photo:signal', payload),
-        onState: state => {
-          if (photoKey.current === key) setPhotoStatus(previous => ({ ...previous, state }));
-        },
-        onPhoto: (id, blob, sender) => photoKey.current === key && appendPhoto({ id, blob, sender, mine: false, state: 'sent' }),
-        onSeen: (id, count) => {
-          if (photoKey.current !== key) return;
-          updateMessages(items => items.map(item => item.kind === 'photo' && item.mine && item.id === id ? { ...item, seen: count } : item));
-        },
-      });
-    });
-    socket.on('photo:signal', payload => {
-      if (sessionRef.current?.sessionId === payload.sessionId && photoKey.current === payload.key) photoRef.current?.handleSignal(payload);
+    socket.on('photo:receive', (photo, receipt) => {
+      if (sessionRef.current?.sessionId !== photo?.sessionId || !photo.image || !validPhotoBytes(new Uint8Array(photo.image))) return receipt?.({ok:false});
+      appendPhoto({ id: photo.id, blob: new Blob([photo.image], {type:'image/jpeg'}), sender:photo.sender, mine:false, state:'sent' });
+      receipt?.({ok:true});
     });
     socket.on('session:ended', ({ sessionId, reason }) => {
       if (sessionRef.current?.sessionId !== sessionId) return;
@@ -416,11 +383,6 @@ export function useChat() {
   const played = useCallback((id) => {
     const item = messagesRef.current.find(message => message.id === id);
     if (!item || item.mine || item.read || !sessionRef.current) return;
-    if (item.kind === 'photo') {
-      if (!photoRef.current?.seen(id, item.sender)) return;
-      updateMessages(items => items.map(message => message.id === id ? { ...message, read: true } : message));
-      return;
-    }
     updateMessages(items => items.map(message => message.id === id ? { ...message, unplayed: false, read: true } : message));
     socketRef.current?.emit('message:seen', { id, sessionId: sessionRef.current.sessionId });
   }, [updateMessages]);
@@ -435,39 +397,27 @@ export function useChat() {
     updateMessages(items => items.map(item => item.id === id ? { ...item, state: result.ok ? 'sent' : 'failed', error: result.message } : item));
     if (!result.ok) setError(result.message || 'Text delivery failed. Please retry.');
   }, [request, updateMessages]);
-  const enablePhotos = useCallback(async enabled => {
-    const match = sessionRef.current;
-    if (!match || !match.self || !Array.isArray(match.peers)) return false;
-    if (enabled && typeof RTCPeerConnection !== 'function') {
-      setError('This browser does not support direct photo sharing.'); return false;
-    }
-    const result = await request('photo:enable', { sessionId: match.sessionId, enabled }, 5000);
-    if (sessionRef.current !== match) return false;
-    if (!result.ok) setError(result.message || 'Could not change photo sharing.');
-    return result.ok;
-  }, [request]);
   const sendPhoto = useCallback(async blob => {
-    const transport = photoRef.current;
-    const key = photoKey.current;
-    if (!transport || !key || photoSendingRef.current) return false;
+    const match = sessionRef.current;
+    if (!match || photoSendingRef.current) return false;
     const id = crypto.randomUUID();
     photoSendingRef.current = true;
     setPhotoSending(true);
-    appendPhoto({ id, blob, mine: true, state: 'sending' });
-    const result = await transport.send(id, blob);
-    if (photoKey.current !== key) return false;
+    appendPhoto({id, blob, mine:true, state:'sending'});
+    let result;
+    try {
+      const image = await blob.arrayBuffer();
+      if (sessionRef.current !== match) return false;
+      result = await request('photo:send', {id, sessionId:match.sessionId, image});
+    } catch { result = {ok:false,message:'Photo delivery failed.'}; }
+    if (sessionRef.current !== match) return false;
     photoSendingRef.current = false;
     setPhotoSending(false);
-    updateMessages(items => items.map(item => {
-      if (item.id !== id || item.kind !== 'photo') return item;
-      if (result.ok) return { ...item, state: 'sent' };
-      URL.revokeObjectURL(item.url);
-      return { ...item, blob: null, url: null, state: 'failed', error: result.message };
-    }));
+    updateMessages(items => items.map(item => item.id === id ? {...item,state:result.ok?'sent':'failed',error:result.message}:item));
     return result.ok;
-  }, [appendPhoto, updateMessages]);
+  }, [appendPhoto, updateMessages, request]);
   return {
-    photoStatus, photoSending, enablePhotos, sendPhoto,
+    photoStatus, photoSending, sendPhoto,
     groupSize, setGroupSize, sendText,
     connected,
     connectionState,

@@ -1,4 +1,4 @@
-// Images use a separate, bounded, ordered WebRTC channel. No photo bytes go to Socket.IO.
+// Shared photo compression and validation limits.
 export const MAX_PHOTO_BYTES = 300 * 1024;
 export const MAX_PHOTO_DIMENSION = 1280;
 export const MAX_PHOTO_MESSAGES = 30;

@@ -12,6 +12,31 @@ import {
   takeAttempt,
 } from './limits.js';
 
+const MAX_PHOTO_BYTES = 300 * 1024;
+const MAX_PHOTO_DIMENSION = 1280;
+function validPhotoBytes(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.length < 12 || bytes.length > MAX_PHOTO_BYTES ||
+      bytes[0] !== 255 || bytes[1] !== 216 || bytes.at(-2) !== 255 || bytes.at(-1) !== 217) return false;
+  let offset = 2;
+  while (offset + 4 < bytes.length) {
+    if (bytes[offset++] !== 255) return false;
+    while (bytes[offset] === 255) offset++;
+    const marker = bytes[offset++];
+    if (marker === 0xda || marker === 0xd9 || offset + 2 > bytes.length) return false;
+    const length = bytes[offset] * 256 + bytes[offset + 1];
+    if (length < 2 || offset + length > bytes.length) return false;
+    if ([0xc0, 0xc1, 0xc2].includes(marker)) {
+      if (length < 8) return false;
+      const height = bytes[offset + 3] * 256 + bytes[offset + 4];
+      const width = bytes[offset + 5] * 256 + bytes[offset + 6];
+      return width > 0 && height > 0 && width <= MAX_PHOTO_DIMENSION && height <= MAX_PHOTO_DIMENSION;
+    }
+    offset += length;
+  }
+  return false;
+}
+
+
 const failure = (code, message, extra = {}) => ({ ok: false, code, message, ...extra });
 const respond = (callback, payload) => {
   if (typeof callback === 'function') callback(payload);
@@ -64,8 +89,7 @@ export function createChatServer({
     waiting.delete(socket.id);
     clearTimeout(socket.data.recordingTimer);
     if (socket.data.sessionId) socket.leave(`chat:${socket.data.sessionId}`);
-    socket.data.photoEnabled = false;
-    socket.data.photoKey = null;
+    socket.data.photoPending = false;
     socket.data.sessionId = null;
     socket.data.peerId = null;
     socket.data.recordingMimeType = null;
@@ -163,7 +187,8 @@ export function createChatServer({
   io.on('connection', (socket) => {
     socket.data.ip = proxyaddr(socket.request, (_address, hop) => hop < proxyHops);
     socket.data.voiceAttempts = [];
-    socket.data.photoSignalAttempts = [];
+    socket.data.photoAttempts = [];
+    socket.data.photoPending = false;
     socket.data.photoEnabled = false;
     socket.data.photoKey = null;
     socket.data.eventAttempts = [];
@@ -193,46 +218,23 @@ export function createChatServer({
       respond(callback, { ok: true });
     });
 
-    // Only opt-in and bounded WebRTC connection metadata pass through this relay.
-    socket.on('photo:enable', (payload, callback) => {
+    socket.on('photo:send', async (payload, callback) => {
       const peers = peersOf(socket, payload?.sessionId);
-      if (!peers.length || typeof payload.enabled !== 'boolean')
-        return respond(callback, failure('STALE_SESSION', 'That conversation has ended.'));
-      const group = [socket, ...peers];
-      socket.data.photoEnabled = payload.enabled;
-      const everyone = group.every(member => member.data.photoEnabled);
-      const key = everyone ? (socket.data.photoKey || randomUUID()) : null;
-      for (const member of group) {
-        member.data.photoKey = key;
-        member.emit('photo:status', {
-          sessionId: payload.sessionId, enabled: member.data.photoEnabled,
-          enabledCount: group.filter(other => other.data.photoEnabled).length, key,
-        });
-      }
-      respond(callback, { ok: true });
-    });
-    socket.on('photo:signal', (payload) => {
-      if (!payload || !socket.data.photoKey || socket.data.photoKey !== payload.key ||
-          !takeAttempt(socket.data.photoSignalAttempts, 120).ok) return;
-      const target = peersOf(socket, payload.sessionId).find(peer => peer.data.label === payload.target);
-      if (!target || target.data.photoKey !== payload.key) return;
-      let data;
-      if (payload.description && !payload.candidate) {
-        const { type, sdp } = payload.description;
-        if (!['offer', 'answer'].includes(type) || typeof sdp !== 'string' || sdp.length > 16_000) return;
-        // No audio/video tracks; photo sharing must remain data-channel only.
-        if (!/^m=application /m.test(sdp) || /^m=(audio|video) /m.test(sdp)) return;
-        if ((type === 'offer') !== (socket.data.label < target.data.label)) return;
-        data = { description: { type, sdp } };
-      } else if (payload.candidate && !payload.description) {
-        const { candidate, sdpMid, sdpMLineIndex, usernameFragment } = payload.candidate;
-        if (typeof candidate !== 'string' || candidate.length > 2048 ||
-            (sdpMid != null && (typeof sdpMid !== 'string' || sdpMid.length > 64)) ||
-            (sdpMLineIndex != null && (!Number.isInteger(sdpMLineIndex) || sdpMLineIndex < 0 || sdpMLineIndex > 4)) ||
-            (usernameFragment != null && (typeof usernameFragment !== 'string' || usernameFragment.length > 256))) return;
-        data = { candidate: { candidate, sdpMid, sdpMLineIndex, usernameFragment } };
-      } else return;
-      target.emit('photo:signal', { sessionId: payload.sessionId, key: payload.key, sender: socket.data.label, ...data });
+      if (!peers.length) return respond(callback, failure('STALE_SESSION','Conversation ended.'));
+      const {id, sessionId, image} = payload;
+      if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/i.test(id) || !Buffer.isBuffer(image) || !validPhotoBytes(image))
+        return respond(callback, failure('INVALID_PHOTO','Choose a valid photo up to 300 KB.'));
+      if (socket.data.photoPending || !takeAttempt(socket.data.photoAttempts,10).ok)
+        return respond(callback, failure('PHOTO_LIMIT','Wait before sending another photo.'));
+      if (socket.data.receipts.has(id)) return respond(callback, failure('DUPLICATE','Photo already submitted.'));
+      socket.data.photoPending = true;
+      remember(id,'photo');
+      try {
+        const results = await Promise.all(peers.map(peer => new Promise(resolve => {
+          peer.timeout(deliveryTimeout).emit('photo:receive',{id,sessionId,image,sender:socket.data.label},(err,ack)=>resolve(!err && ack?.ok === true));
+        })));
+        respond(callback, socket.data.sessionId === sessionId && results.every(Boolean) ? {ok:true} : failure('DELIVERY_FAILED','Photo delivery was not confirmed.'));
+      } finally { if (socket.data.sessionId === sessionId) socket.data.photoPending = false; }
     });
 
     socket.on('recording', (payload) => {

@@ -39,14 +39,12 @@ export function PhotoBubble({ message, groupSize, onSeen }) {
 export function PhotoComposer({ chat, draft, setDraft }) {
   const [open, setOpen] = useState(false);
   const [working, setWorking] = useState(false);
-  const [changing, setChanging] = useState(false);
   const [preview, setPreview] = useState(null);
   const [error, setError] = useState('');
   const input = useRef(null);
   const generation = useRef(0);
-  const { enabled, count, state } = chat.photoStatus;
-  const peers = chat.session?.groupSize || 2;
-  const available = !!chat.session?.self && typeof RTCPeerConnection === 'function';
+  const { state } = chat.photoStatus;
+  const available = !!chat.session && chat.connected;
   useEffect(() => () => { generation.current++; }, []);
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview.url); }, [preview]);
   useEffect(() => {
@@ -73,12 +71,6 @@ export function PhotoComposer({ chat, draft, setDraft }) {
       if (version === generation.current) setWorking(false);
     }
   }
-  async function toggle(value) {
-    setChanging(true);
-    setError('');
-    try { await chat.enablePhotos(value); }
-    finally { setChanging(false); }
-  }
   // Keep the text field focused through a pointer click: the mobile layout
   // changes when the keyboard closes, which can move the button before click.
   const preserveComposerFocus = event => {
@@ -99,14 +91,8 @@ export function PhotoComposer({ chat, draft, setDraft }) {
             <strong>Photo sharing</strong>
             <button type="button" className="photo-icon" aria-label="Close photo options" onClick={() => { generation.current++; setWorking(false); setPreview(null); setOpen(false); }}><X size={18} /></button>
           </div>
-          {!available ? <p>Photo sharing is not available on this connection.</p> : !enabled ? <>
-            <p>{count > 0 ? 'A stranger enabled photo sharing. ' : ''}Photos go directly between browsers. Your IP address may be visible to the other participants. Photos are temporary, but anyone can save or screenshot them.</p>
-            <button type="button" className="photo-action" disabled={changing || !chat.connected} onClick={() => toggle(true)}>Enable photos</button>
-          </> : <>
-            <div className="photo-panel-status">
-              <span role="status">{state === 'ready' ? 'Ready to send' : state === 'failed' ? 'Direct connection failed. Turn photos off and back on.' : state === 'connecting' ? 'Connecting…' : `Waiting for everyone (${count}/${peers})`}</span>
-              <button type="button" className="photo-text-action" disabled={changing} onClick={() => toggle(false)}>Turn off</button>
-            </div>
+          {!available ? <p>Photo sharing is not available on this connection.</p> : <>
+            <p>Photos are temporary. Anyone can save or screenshot them.</p>
             {state === 'ready' && <>
               <input type="file" accept="image/*" ref={input} onChange={select} hidden />
               {preview ? (
@@ -128,12 +114,11 @@ export function PhotoComposer({ chat, draft, setDraft }) {
         </div>
       )}
       <form className="text-composer" onSubmit={event => { event.preventDefault(); if (draft.trim()) { chat.sendText(draft); setDraft(''); } }}>
-        <button type="button" className={`photo-attach ${open || (count > 0 && !enabled) ? 'photo-active' : ''}`}
-          aria-label={count > 0 && !enabled ? 'Photo sharing requested' : 'Photo options'} aria-expanded={open}
+        <button type="button" className={`photo-attach ${open ? 'photo-active' : ''}`}
+          aria-label="Photo options" aria-expanded={open}
           onPointerDown={preserveComposerFocus}
           onClick={() => { if (open) { generation.current++; setPreview(null); setWorking(false); } else if (document.activeElement?.matches('.text-composer input')) document.activeElement.blur(); setOpen(!open); }}>
           <ImageIcon size={21} />
-          {count > 0 && !enabled && <span className="photo-request-dot" />}
         </button>
         <input aria-label="Text message" placeholder="Write a message…" maxLength={2000} value={draft} onChange={event => setDraft(event.target.value)} />
         <button type="submit" onPointerDown={preserveComposerFocus} disabled={!draft.trim() || !chat.connected} aria-label="Send text message"><ArrowRight size={20} /></button>
