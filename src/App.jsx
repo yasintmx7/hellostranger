@@ -272,15 +272,21 @@ function ChatScreen({ chat, recorder, onNext, onEnd, onReport }) {
     const viewport = window.visualViewport;
     const resize = () => {
       const height = viewport?.height || window.innerHeight;
-      panel.current?.closest('.in-chat')?.style.setProperty('--chat-viewport', height + 'px');
+      const shell = panel.current?.closest('.in-chat');
+      shell?.style.setProperty('--chat-viewport', height + 'px');
+      shell?.style.setProperty('--chat-top', (viewport?.offsetTop || 0) + 'px');
       setKeyboardOpen(window.innerHeight - height > 120 || document.activeElement?.matches('.text-composer input'));
     };
     resize();
+    document.documentElement.classList.add('chat-locked');
+    viewport?.addEventListener('scroll', resize);
     viewport?.addEventListener('resize', resize);
     window.addEventListener('resize', resize);
     document.addEventListener('focusin', resize);
     document.addEventListener('focusout', resize);
     return () => {
+      document.documentElement.classList.remove('chat-locked');
+      viewport?.removeEventListener('scroll', resize);
       viewport?.removeEventListener('resize', resize);
       window.removeEventListener('resize', resize);
       document.removeEventListener('focusin', resize);
@@ -378,12 +384,12 @@ function ChatScreen({ chat, recorder, onNext, onEnd, onReport }) {
           )}
           <div ref={bottom} />
         </div>
-        <PhotoComposer chat={chat} draft={draft} setDraft={setDraft} />
-        <Recorder
+        <PhotoComposer chat={chat} draft={draft} setDraft={setDraft} recorder={recorder} />
+        <div className="legacy-recorder"><Recorder
           recorder={recorder}
           mimeType={chat.session?.recordingMimeType}
           disabled={chat.busy || !chat.connected}
-        />
+        /></div>
         <div className="chat-safety">
           <SafetyNotice />
         </div>

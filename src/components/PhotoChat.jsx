@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Image as ImageIcon, X } from 'lucide-react';
+import { ArrowRight, Image as ImageIcon, X, Mic, Square } from 'lucide-react';
 import { compressPhoto } from '../photoProtocol.js';
 
 export function PhotoBubble({ message, groupSize, onSeen, onRetry }) {
@@ -38,7 +38,7 @@ export function PhotoBubble({ message, groupSize, onSeen, onRetry }) {
   );
 }
 
-export function PhotoComposer({ chat, draft, setDraft }) {
+export function PhotoComposer({ chat, draft, setDraft, recorder }) {
   const [open, setOpen] = useState(false);
   const [working, setWorking] = useState(false);
   const [preview, setPreview] = useState(null);
@@ -115,6 +115,7 @@ export function PhotoComposer({ chat, draft, setDraft }) {
           {error && <p role="alert">{error}</p>}
         </div>
       )}
+      {recorder.phase === "recording" && <div className="inline-recording"><span>Recording · {Math.floor(recorder.elapsed/1000)}s</span><button type="button" onClick={() => recorder.stop("cancel")}>Cancel</button><button type="button" onClick={() => recorder.stop("send")}>Send</button></div>}
       <form className="text-composer" onSubmit={event => { event.preventDefault(); if (draft.trim()) { chat.sendText(draft); setDraft(''); } }}>
         <button type="button" className={`photo-attach ${open ? 'photo-active' : ''}`}
           aria-label="Photo options" aria-expanded={open}
@@ -122,8 +123,8 @@ export function PhotoComposer({ chat, draft, setDraft }) {
           onClick={() => { if (open) { generation.current++; setPreview(null); setWorking(false); } else if (document.activeElement?.matches('.text-composer input')) document.activeElement.blur(); setOpen(!open); }}>
           <ImageIcon size={21} />
         </button>
-        <input aria-label="Text message" placeholder="Write a message…" maxLength={2000} value={draft} onChange={event => setDraft(event.target.value)} />
-        <button type="submit" onPointerDown={preserveComposerFocus} disabled={!draft.trim() || !chat.connected} aria-label="Send text message"><ArrowRight size={20} /></button>
+        <input enterKeyHint="send" aria-label="Text message" placeholder="Write a message…" maxLength={2000} value={draft} onChange={event => setDraft(event.target.value)} />
+        {draft.trim() ? <button type="submit" onPointerDown={preserveComposerFocus} disabled={!chat.connected} aria-label="Send text message"><ArrowRight size={20} /></button> : <button type="button" className="composer-mic" disabled={!chat.connected || recorder.phase === 'starting' || recorder.phase === 'finishing'} aria-label={recorder.phase === 'recording' ? 'Send voice message' : 'Record voice message'} onClick={() => recorder.phase === 'recording' ? recorder.stop('send') : recorder.start(chat.session?.recordingMimeType)}>{recorder.phase === 'recording' ? <Square size={18}/> : <Mic size={20}/>}</button>}
       </form>
     </div>
   );
