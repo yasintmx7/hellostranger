@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Image as ImageIcon, X } from 'lucide-react';
 import { compressPhoto } from '../photoProtocol.js';
 
-export function PhotoBubble({ message, groupSize, onSeen }) {
+export function PhotoBubble({ message, groupSize, onSeen, onRetry }) {
+  const [expanded, setExpanded] = useState(false);
   const [opened, setOpened] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [invalid, setInvalid] = useState(false);
@@ -19,7 +20,7 @@ export function PhotoBubble({ message, groupSize, onSeen }) {
       {message.url && (message.mine || opened ?
         <div className="photo-media">
           {invalid ? <span>Photo could not be opened.</span> :
-            <img src={message.url} alt={message.mine ? 'Your photo' : 'Shared photo'}
+            <img onClick={() => setExpanded(true)} src={message.url} alt={message.mine ? 'Your photo' : 'Shared photo'}
               onLoad={() => setLoaded(true)} onError={() => setInvalid(true)} />}
         </div> :
         <button type="button" className="photo-hidden" onClick={() => setOpened(true)}>
@@ -28,10 +29,11 @@ export function PhotoBubble({ message, groupSize, onSeen }) {
           <small>Tap to view</small>
         </button>)}
       {message.mine && <div className="delivery-state" role={message.state === 'failed' ? 'alert' : undefined}>
-        {message.state === 'failed' ? message.error || 'Photo failed to send' :
+        {message.state === 'failed' ? <button disabled={!message.blob} onClick={() => onRetry(message.blob,message.id)}>Failed · Retry</button> :
           message.state === 'sending' ? 'Sending photo…' :
-          message.seen ? (groupSize === 3 ? 'Seen by ' + message.seen + '/2' : 'Seen') : 'Sent'}
+          message.seen ? (groupSize > 2 ? 'Seen by ' + message.seen + '/' + (groupSize-1) : 'Seen') : 'Sent'}
       </div>}
+      {expanded && message.url && <div className="photo-lightbox" role="dialog" aria-label="Full screen photo" onClick={() => setExpanded(false)}><button aria-label="Close photo" onClick={() => setExpanded(false)}><X /></button><img src={message.url} alt="Full screen photo" onClick={event => event.stopPropagation()} /></div>}
     </div>
   );
 }

@@ -97,12 +97,7 @@ function LegalPage({ privacy }) {
             </p>
             <h2>Optional photo sharing</h2>
             <p>
-              If every participant enables photos, browsers exchange images directly over WebRTC.
-              This may expose your IP address to other participants and to the STUN service used to
-              establish connections. The relay forwards connection metadata, not image bytes.
-              Images are compressed, kept temporarily in browser memory, and removed after ten
-              minutes, when older photos are replaced, when sharing is disabled, or when the chat
-              ends. Other people may still save or screenshot photos.
+              Photos are compressed and relayed temporarily through the server without permanent storage. They expire after ten minutes or when the chat ends. Other people may still save or screenshot photos.
             </p>
             <h2>Connection data</h2>
             <p>
@@ -311,9 +306,9 @@ function ChatScreen({ chat, recorder, onNext, onEnd, onReport }) {
             <span />
           </div>
           <div className="stranger-title">
-            <h2>{chat.session?.groupSize === 3 ? 'Group conversation' : 'A new stranger'}</h2>
+            <h2>{chat.session?.groupSize > 2 ? 'Group conversation' : 'A new stranger'}</h2>
             <p>
-              <span className="small-dot" /> Connected · {chat.session?.groupSize || 2} people
+              <span className="small-dot" /> {chat.connected ? 'Connected' : chat.connectionState} · {chat.session?.groupSize || 2} people
             </p>
           </div>
           <div className="chat-actions">
@@ -346,7 +341,7 @@ function ChatScreen({ chat, recorder, onNext, onEnd, onReport }) {
           <div className="connection-divider">
             <span />
             <p>
-              <LockKeyhole size={12} /> {chat.session?.groupSize === 3 ? 'THREE STRANGERS' : 'JUST THE TWO OF YOU'}
+              <LockKeyhole size={12} /> {chat.session?.groupSize > 2 ? 'GROUP CONVERSATION' : 'JUST THE TWO OF YOU'}
             </p>
             <span />
           </div>
@@ -364,10 +359,10 @@ function ChatScreen({ chat, recorder, onNext, onEnd, onReport }) {
             </div>
           )}
           {chat.messages.map((message) => (
-            message.kind === 'photo' ? <PhotoBubble key={message.id} message={message} groupSize={chat.session?.groupSize} onSeen={chat.played} /> : message.kind === 'text' ? <div key={message.id} className={`voice-row ${message.mine ? 'mine' : 'theirs'}`}>
+            message.kind === 'photo' ? <PhotoBubble key={message.id} message={message} groupSize={chat.session?.groupSize} onSeen={chat.played} onRetry={chat.sendPhoto} /> : message.kind === 'text' ? <div key={message.id} className={`voice-row ${message.mine ? 'mine' : 'theirs'}`}>
               <div className="voice-label">{message.mine ? 'YOU' : message.sender || 'STRANGER'}</div>
               <div className="text-bubble">{message.text}</div>
-              {message.mine && <div className="delivery-state">{message.seen ? (chat.session?.groupSize === 3 ? 'Seen by ' + message.seen : 'Seen') : message.state === 'sent' ? 'Sent' : message.state === 'failed' ? <button onClick={() => chat.sendText(message.text, message.id)}>Failed · Retry</button> : 'Sending…'}</div>}
+              {message.mine && <div className="delivery-state">{message.seen ? (chat.session?.groupSize > 2 ? 'Seen by ' + message.seen : 'Seen') : message.state === 'sent' ? 'Sent' : message.state === 'failed' ? <button onClick={() => chat.sendText(message.text, message.id)}>Failed · Retry</button> : 'Sending…'}</div>}
             </div> : <VoiceBubble
               key={message.id}
               message={{ ...message, groupSize: chat.session?.groupSize }}

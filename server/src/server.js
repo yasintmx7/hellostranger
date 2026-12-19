@@ -46,7 +46,7 @@ export function createChatServer({
   origins = ['http://localhost:5173'],
   proxyHops = 0,
   logger = console,
-  deliveryTimeout = 8000,
+  deliveryTimeout = 18000,
 } = {}) {
   const app = express();
   app.disable('x-powered-by');
@@ -145,7 +145,7 @@ export function createChatServer({
         failure('MATCH_LIMIT', 'You have tried 10 matches. Take a short break.', quota),
       );
     socket.data.capabilities = capabilities;
-    socket.data.groupSize = payload.groupSize === 3 ? 3 : 2;
+    socket.data.groupSize = Number.isInteger(payload.groupSize) && payload.groupSize >= 2 && payload.groupSize <= 10 ? payload.groupSize : 2;
     const candidates = [...waiting]
       .map((id) => io.sockets.sockets.get(id))
       .filter(
@@ -159,14 +159,12 @@ export function createChatServer({
       );
     const compatible = group => group.every(current => current.data.capabilities.recordingTypes.some(type => group.every(other => other === current || other.data.capabilities.playbackTypes.includes(type))));
     const shuffled = candidates.sort(() => Math.random() - 0.5);
-    let group = null;
-    for (let i = 0; i < shuffled.length && !group; i++) {
-      if (socket.data.groupSize === 2) group = [socket, shuffled[i]];
-      else for (let j = i + 1; j < shuffled.length; j++) {
-        const trial = [socket, shuffled[i], shuffled[j]];
-        if (compatible(trial)) { group = trial; break; }
-      }
+    let group = [socket];
+    for (const candidate of shuffled) {
+      if (compatible([...group,candidate])) group.push(candidate);
+      if (group.length === socket.data.groupSize) break;
     }
+    if (group.length !== socket.data.groupSize) group = null;
     if (!group) {
       waiting.add(socket.id);
       socket.emit('match:waiting');
@@ -226,13 +224,14 @@ export function createChatServer({
         return respond(callback, failure('INVALID_PHOTO','Choose a valid photo up to 300 KB.'));
       if (socket.data.photoPending || !takeAttempt(socket.data.photoAttempts,10).ok)
         return respond(callback, failure('PHOTO_LIMIT','Wait before sending another photo.'));
-      if (socket.data.receipts.has(id)) return respond(callback, failure('DUPLICATE','Photo already submitted.'));
+      if (socket.data.receipts.get(id)?.delivered) return respond(callback, {ok:true});
       socket.data.photoPending = true;
-      remember(id,'photo');
+      if (!socket.data.receipts.has(id)) remember(id,'photo');
       try {
         const results = await Promise.all(peers.map(peer => new Promise(resolve => {
           peer.timeout(deliveryTimeout).emit('photo:receive',{id,sessionId,image,sender:socket.data.label},(err,ack)=>resolve(!err && ack?.ok === true));
         })));
+        if (socket.data.sessionId === sessionId && results.every(Boolean)) socket.data.receipts.get(id).delivered = true;
         respond(callback, socket.data.sessionId === sessionId && results.every(Boolean) ? {ok:true} : failure('DELIVERY_FAILED','Photo delivery was not confirmed.'));
       } finally { if (socket.data.sessionId === sessionId) socket.data.photoPending = false; }
     });

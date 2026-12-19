@@ -92,7 +92,7 @@ export function useChat() {
   }, [clearMessages, clearPhotos]);
 
   const request = useCallback(
-    (event, payload, timeout = 20_000) =>
+    (event, payload, timeout = 45_000) =>
       new Promise((resolve) => {
         const socket = socketRef.current;
         if (!socket?.connected)
@@ -397,13 +397,14 @@ export function useChat() {
     updateMessages(items => items.map(item => item.id === id ? { ...item, state: result.ok ? 'sent' : 'failed', error: result.message } : item));
     if (!result.ok) setError(result.message || 'Text delivery failed. Please retry.');
   }, [request, updateMessages]);
-  const sendPhoto = useCallback(async blob => {
+  const sendPhoto = useCallback(async (blob, existingId) => {
     const match = sessionRef.current;
     if (!match || photoSendingRef.current) return false;
-    const id = crypto.randomUUID();
+    const id = existingId || crypto.randomUUID();
     photoSendingRef.current = true;
     setPhotoSending(true);
-    appendPhoto({id, blob, mine:true, state:'sending'});
+    if (existingId) updateMessages(items => items.map(item => item.id === id ? {...item,state:'sending',error:''}:item));
+    else appendPhoto({id, blob, mine:true, state:'sending'});
     let result;
     try {
       const image = await blob.arrayBuffer();

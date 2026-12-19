@@ -65,8 +65,8 @@ export default function Landing({ chat, adult, setAdult, onStart, cooldown }) {
               .
             </span>
           </label>
-          <div className="chat-mode" aria-label="Conversation size">
-            {[2, 3].map(size => <button key={size} type="button" aria-pressed={chat.groupSize === size} onClick={() => chat.setGroupSize(size)}>{size === 2 ? 'One-to-one' : 'Group of 3'}</button>)}
+          <div className="chat-mode premium-group-picker" aria-label="Conversation size">
+            {Array.from({length:9},(_,i)=>i+2).map(size => <button key={size} type="button" aria-pressed={chat.groupSize === size} onClick={() => chat.setGroupSize(size)}>{size === 2 ? 'One-to-one' : 'Group of ' + size}</button>)}
           </div>
           <button
             className="primary-button home-start-button"
@@ -86,7 +86,7 @@ export default function Landing({ chat, adult, setAdult, onStart, cooldown }) {
                   ? 'Connecting…'
                   : cooldown > 0
                     ? 'Please wait'
-                    : 'Start'}
+                    : 'Find strangers'}
             </span>
             <ArrowRight size={19} />
           </button>
