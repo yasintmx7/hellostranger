@@ -10,6 +10,7 @@ export function useChat() {
   const sessionRef = useRef(null);
   const messagesRef = useRef([]);
   const receivedIds = useRef(new Set());
+  const recordingPeers = useRef(new Set());
   const resetAudio = useRef(() => {});
   const operation = useRef(0);
   const [groupSize, setGroupSize] = useState(2);
@@ -41,6 +42,7 @@ export function useChat() {
     resetAudio.current();
     sessionRef.current = null;
     setSession(null);
+    recordingPeers.current.clear();
     setPeerRecording(false);
     clearMessages();
   }, [clearMessages]);
@@ -106,7 +108,8 @@ export function useChat() {
       clearMessages();
       sessionRef.current = match;
       setSession(match);
-      setPeerRecording(false);
+      recordingPeers.current.clear();
+    setPeerRecording(false);
       setError('');
       setNotice('');
       setStatus('matched');
@@ -121,8 +124,10 @@ export function useChat() {
         reason === 'reported' ? 'This conversation was ended after a report.' : 'Stranger left',
       );
     });
-    socket.on('recording', ({ sessionId, active }) => {
-      if (sessionRef.current?.sessionId === sessionId) setPeerRecording(active);
+    socket.on('recording', ({ sessionId, active, sender = 'Stranger' }) => {
+      if (sessionRef.current?.sessionId !== sessionId) return;
+      if (active) recordingPeers.current.add(sender); else recordingPeers.current.delete(sender);
+      setPeerRecording(recordingPeers.current.size > 0);
     });
     socket.on('message:seen', ({ sessionId, id, count }) => {
       if (sessionRef.current?.sessionId !== sessionId) return;

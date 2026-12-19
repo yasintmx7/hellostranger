@@ -49,9 +49,9 @@
   place-items: center;
   margin: 0 auto 24px;
   border-radius: 25px;
-  color: #c6ef98;
-  border: 1px solid #455637;
-  background: #27351e;
+  color: #8ce0d0;
+  border: 1px solid #36554e;
+  background: #203b35;
 }
 .home-welcome h1 {
   font-size: 34px;
@@ -112,15 +112,15 @@
   opacity: 0;
 }
 .home-consent input:checked + .home-checkbox {
-  background: #c6ef98;
-  border-color: #c6ef98;
+  background: #8ce0d0;
+  border-color: #8ce0d0;
   color: #2b3e1b;
 }
 .home-consent input:checked + .home-checkbox svg {
   opacity: 1;
 }
 .home-consent input:focus-visible + .home-checkbox {
-  outline: 2px solid #c6ef98;
+  outline: 2px solid #8ce0d0;
   outline-offset: 4px;
 }
 .home-start-button {
@@ -154,7 +154,7 @@
   line-height: 1.6;
 }
 .connection-retry button {
-  color: #c6ef98;
+  color: #8ce0d0;
   display: inline-flex;
   align-items: center;
   gap: 4px;

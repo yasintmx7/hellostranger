@@ -260,6 +260,27 @@ function StatusScreen({ chat, onFind, onEnd, cooldown }) {
 function ChatScreen({ chat, recorder, onNext, onEnd, onReport }) {
   const bottom = useRef(null);
   const [draft, setDraft] = useState('');
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const panel = useRef(null);
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const resize = () => {
+      const height = viewport?.height || window.innerHeight;
+      panel.current?.closest('.in-chat')?.style.setProperty('--chat-viewport', height + 'px');
+      setKeyboardOpen(window.innerHeight - height > 120 || document.activeElement?.matches('.text-composer input'));
+    };
+    resize();
+    viewport?.addEventListener('resize', resize);
+    window.addEventListener('resize', resize);
+    document.addEventListener('focusin', resize);
+    document.addEventListener('focusout', resize);
+    return () => {
+      viewport?.removeEventListener('resize', resize);
+      window.removeEventListener('resize', resize);
+      document.removeEventListener('focusin', resize);
+      document.removeEventListener('focusout', resize);
+    };
+  }, []);
   useEffect(() => {
     const mark = () => { if (document.visibilityState === 'visible') chat.messages.filter(m => m.kind === 'text' && !m.mine && !m.read).forEach(m => chat.played(m.id)); };
     mark();
@@ -267,11 +288,12 @@ function ChatScreen({ chat, recorder, onNext, onEnd, onReport }) {
     return () => document.removeEventListener('visibilitychange', mark);
   }, [chat.messages, chat.played]);
   useEffect(() => {
-    bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    const list = bottom.current?.parentElement;
+    if (list) list.scrollTop = list.scrollHeight;
   }, [chat.messages.length, chat.peerRecording]);
   return (
     <main className="chat-layout">
-      <section className="chat-panel" aria-label="Voice conversation">
+      <section ref={panel} className={`chat-panel ${keyboardOpen ? "keyboard-open" : ""}`} aria-label="Conversation">
         <header className="chat-header">
           <div className="stranger-avatar">
             <UserRound size={23} />
@@ -306,7 +328,7 @@ function ChatScreen({ chat, recorder, onNext, onEnd, onReport }) {
         <div
           className="conversation-scroll"
           role="log"
-          aria-label="Voice messages"
+          aria-label="Messages"
           aria-live="polite"
           aria-relevant="additions"
         >

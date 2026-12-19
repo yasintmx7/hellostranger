@@ -150,3 +150,42 @@
     display: none;
   }
 }
+
+/* Mobile keyboard and compact chat layout. */
+.in-chat { height: var(--chat-viewport, 100dvh); }
+.in-chat .chat-panel { display:flex; flex-direction:column; overflow:hidden; }
+.in-chat .conversation-scroll { flex:1 1 0; min-height:0; overflow-y:auto; overflow-x:hidden; }
+.in-chat .stranger-title { min-width:0; flex:1; }
+.in-chat .stranger-title h2 { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.in-chat .chat-actions { flex-shrink:0; }
+.in-chat .text-composer { flex:0 0 auto; min-width:0; }
+.in-chat .text-composer input { width:0; min-height:44px; }
+.in-chat .text-composer button { flex:0 0 44px; min-height:44px; }
+.in-chat .text-bubble { width:fit-content; max-width:100%; font-size:15px; line-height:1.45; }
+.in-chat .mine .text-bubble { align-self:flex-end; }
+@media (max-width:800px), (any-pointer:coarse) {
+ .in-chat .site-header { height:56px; padding:0 12px; }
+ .in-chat .chat-header { padding:8px 10px; gap:7px; }
+ .in-chat .stranger-avatar { flex:0 0 32px; width:32px; height:32px; }
+ .in-chat .stranger-title h2 { font-size:13px; }
+ .in-chat .stranger-title p { font-size:10px; }
+ .in-chat .chat-actions { gap:2px; }
+ .in-chat .chat-actions button { min-height:44px; padding:5px; }
+ .in-chat .next-button svg { display:none; }
+ .in-chat .recorder { padding:6px 12px; }
+ .in-chat .recorder-hint { display:none; }
+ .in-chat .mic-button { width:48px; height:48px; }
+ .in-chat .mic-button svg { width:23px; }
+ .in-chat .record-instruction { margin:4px 0; font-size:10px; }
+ .in-chat .chat-safety { padding:5px 10px max(5px,env(safe-area-inset-bottom)); }
+ .in-chat .conversation-scroll { padding:12px; }
+ .in-chat .voice-label { font-size:10px; }
+ .in-chat .keyboard-open .recorder:not(.is-recording), .in-chat .keyboard-open .chat-safety { display:none; }
+ .in-chat .keyboard-open .text-composer { padding-bottom: max(8px,env(safe-area-inset-bottom)); }
+}
+@media (max-height:450px) {
+ .in-chat .site-header { height:42px; }
+ .in-chat .chat-header { padding:3px 8px; }
+ .in-chat .chat-safety { display:none; }
+ .in-chat .record-instruction { display:none; }
+}
