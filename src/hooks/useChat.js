@@ -1,0 +1,310 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { io } from 'socket.io-client';
+import { getCapabilities, MAX_AUDIO_BYTES, microphoneError } from '../audio.js';
+
+const SERVER_URL = import.meta.env.VITE_SERVER_URL || 'http://localhost:3001';
+
+export function useChat() {
+  const socketRef = useRef(null);
+  const sessionRef = useRef(null);
+  const messagesRef = useRef([]);
+  const receivedIds = useRef(new Set());
+  const resetAudio = useRef(() => {});
+  const operation = useRef(0);
+  const [connected, setConnected] = useState(false);
+  const [online, setOnline] = useState(null);
+  const [status, setStatus] = useState('landing');
+  const [session, setSession] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [peerRecording, setPeerRecording] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [retryAt, setRetryAt] = useState(0);
+
+  const updateMessages = useCallback((update) => {
+    messagesRef.current = update(messagesRef.current);
+    setMessages(messagesRef.current);
+  }, []);
+  const clearMessages = useCallback(() => {
+    messagesRef.current.forEach((message) => URL.revokeObjectURL(message.url));
+    messagesRef.current = [];
+    receivedIds.current.clear();
+    setMessages([]);
+  }, []);
+  const clearSession = useCallback(() => {
+    resetAudio.current();
+    sessionRef.current = null;
+    setSession(null);
+    setPeerRecording(false);
+    clearMessages();
+  }, [clearMessages]);
+
+  const request = useCallback(
+    (event, payload, timeout = 20_000) =>
+      new Promise((resolve) => {
+        const socket = socketRef.current;
+        if (!socket?.connected)
+          return resolve({
+            ok: false,
+            message: 'The server is reconnecting. Please try again in a moment.',
+          });
+        socket.timeout(timeout).emit(event, payload, (error, result) => {
+          resolve(
+            error
+              ? { ok: false, message: 'The request timed out. Please try again.' }
+              : (result ?? { ok: false, message: 'Please try again.' }),
+          );
+        });
+      }),
+    [],
+  );
+
+  useEffect(() => {
+    const socket = io(SERVER_URL, {
+      reconnectionDelay: 1000,
+      reconnectionDelayMax: 5000,
+      timeout: 20_000,
+    });
+    socketRef.current = socket;
+    socket.on('connect', () => {
+      setConnected(true);
+      setError('');
+    });
+    socket.on('connect_error', () => {
+      setConnected(false);
+      setError('The chat server is waking up or unavailable. We’re trying to reconnect…');
+    });
+    socket.on('disconnect', () => {
+      operation.current++;
+      setConnected(false);
+      setOnline(null);
+      setBusy(false);
+      clearSession();
+      setStatus((current) => (['landing', 'mic-denied'].includes(current) ? current : 'left'));
+      setNotice('Connection lost. Your conversation was cleared.');
+    });
+    socket.on('online:count', setOnline);
+    socket.on('match:waiting', () => setStatus('waiting'));
+    socket.on('match:found', (match) => {
+      clearMessages();
+      sessionRef.current = match;
+      setSession(match);
+      setPeerRecording(false);
+      setError('');
+      setNotice('');
+      setStatus('matched');
+    });
+    socket.on('session:ended', ({ sessionId, reason }) => {
+      if (sessionRef.current?.sessionId !== sessionId) return;
+      operation.current++;
+      clearSession();
+      setBusy(false);
+      setStatus('left');
+      setNotice(
+        reason === 'reported' ? 'This conversation was ended after a report.' : 'Stranger left',
+      );
+    });
+    socket.on('recording', ({ sessionId, active }) => {
+      if (sessionRef.current?.sessionId === sessionId) setPeerRecording(active);
+    });
+    socket.on('voice:receive', (clip, receipt) => {
+      if (
+        sessionRef.current?.sessionId !== clip.sessionId ||
+        !clip.audio ||
+        clip.audio.byteLength > MAX_AUDIO_BYTES
+      ) {
+        return receipt?.({ ok: false });
+      }
+      if (receivedIds.current.has(clip.id)) return receipt?.({ ok: true });
+      receivedIds.current.add(clip.id);
+      const blob = new Blob([clip.audio], { type: clip.mimeType });
+      updateMessages((messages) => [
+        ...messages,
+        {
+          id: clip.id,
+          blob,
+          url: URL.createObjectURL(blob),
+          durationMs: clip.durationMs,
+          mine: false,
+          state: 'sent',
+          unplayed: true,
+        },
+      ]);
+      receipt?.({ ok: true });
+    });
+    return () => {
+      socket.removeAllListeners();
+      socket.disconnect();
+      clearSession();
+    };
+  }, [clearMessages, clearSession, updateMessages]);
+
+  const showFailure = useCallback((result) => {
+    setError(result.message || 'Something went wrong. Please try again.');
+    if (result.retryAfterMs) setRetryAt(Date.now() + result.retryAfterMs);
+  }, []);
+
+  const find = useCallback(
+    async (prepare, next = false) => {
+      if (busy) return;
+      const thisOperation = ++operation.current;
+      setBusy(true);
+      setError('');
+      setNotice('');
+      const oldSession = sessionRef.current;
+      if (!next) setStatus('permission');
+      try {
+        const capabilities = getCapabilities();
+        if (!capabilities.recordingTypes.length)
+          throw new Error(
+            'Your browser does not support voice recording. Try a recent Safari or Chrome browser.',
+          );
+        await prepare();
+        if (thisOperation !== operation.current) return;
+        if (next) clearSession();
+        const result = await request(next ? 'match:next' : 'match:join', {
+          adultConfirmed: true,
+          capabilities,
+          sessionId: oldSession?.sessionId,
+        });
+        if (thisOperation !== operation.current) return;
+        if (!result.ok) {
+          clearSession();
+          setStatus('left');
+          showFailure(result);
+        }
+        // The server emits waiting/found before the acknowledgement. Don't overwrite it.
+      } catch (error) {
+        if (thisOperation !== operation.current) return;
+        clearSession();
+        setStatus('mic-denied');
+        setError(microphoneError(error));
+      } finally {
+        if (thisOperation === operation.current) setBusy(false);
+      }
+    },
+    [busy, clearSession, request, showFailure],
+  );
+
+  const end = useCallback(async () => {
+    const thisOperation = ++operation.current;
+    const sessionId = sessionRef.current?.sessionId;
+    clearSession();
+    setStatus('landing');
+    setNotice('');
+    setError('');
+    setBusy(false);
+    // Disconnect on an unacknowledged end so the server cannot leave a ghost queue entry.
+    const result = await request('match:end', { sessionId }, 5000);
+    if (!result.ok && thisOperation === operation.current) {
+      socketRef.current?.disconnect();
+      socketRef.current?.connect();
+    }
+  }, [clearSession, request]);
+
+  const send = useCallback(
+    async (clip, existingId) => {
+      const match = sessionRef.current;
+      if (!match) return;
+      const id = existingId || crypto.randomUUID();
+      if (existingId)
+        updateMessages((messages) =>
+          messages.map((item) =>
+            item.id === id ? { ...item, state: 'sending', error: '' } : item,
+          ),
+        );
+      else
+        updateMessages((messages) => [
+          ...messages,
+          {
+            ...clip,
+            id,
+            url: URL.createObjectURL(clip.blob),
+            mine: true,
+            state: 'sending',
+          },
+        ]);
+      const audio = await clip.blob.arrayBuffer();
+      if (sessionRef.current?.sessionId !== match.sessionId) return;
+      const result = await request('voice:send', {
+        id,
+        sessionId: match.sessionId,
+        audio,
+        mimeType: clip.mimeType,
+        durationMs: clip.durationMs,
+      });
+      if (sessionRef.current?.sessionId !== match.sessionId) return;
+      updateMessages((messages) =>
+        messages.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                state: result.ok ? 'sent' : 'failed',
+                error: result.message,
+                durationMs: result.durationMs ?? item.durationMs,
+              }
+            : item,
+        ),
+      );
+    },
+    [request, updateMessages],
+  );
+
+  const recording = useCallback((active) => {
+    if (sessionRef.current && socketRef.current?.connected) {
+      socketRef.current.volatile.emit('recording', {
+        sessionId: sessionRef.current.sessionId,
+        active,
+      });
+    }
+  }, []);
+
+  const report = useCallback(
+    async (reason) => {
+      const sessionId = sessionRef.current?.sessionId;
+      if (!sessionId || busy) return false;
+      setBusy(true);
+      const result = await request('report', { sessionId, reason }, 5000);
+      setBusy(false);
+      if (!result.ok) {
+        showFailure(result);
+        return false;
+      }
+      operation.current++;
+      clearSession();
+      setStatus('left');
+      setNotice('Report submitted. The conversation has ended.');
+      return true;
+    },
+    [busy, clearSession, request, showFailure],
+  );
+
+  const played = useCallback(
+    (id) =>
+      updateMessages((messages) =>
+        messages.map((item) => (item.id === id ? { ...item, unplayed: false } : item)),
+      ),
+    [updateMessages],
+  );
+  return {
+    connected,
+    online,
+    status,
+    session,
+    messages,
+    peerRecording,
+    error,
+    notice,
+    busy,
+    retryAt,
+    find,
+    end,
+    send,
+    recording,
+    report,
+    played,
+    setError,
+    resetAudio,
+  };
+}
