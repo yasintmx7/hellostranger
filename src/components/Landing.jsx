@@ -1,4 +1,4 @@
-import { ArrowRight, Check, LoaderCircle, Mic, RefreshCw, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Check, LoaderCircle, Mic, RefreshCw, ShieldCheck, Users, UserRound } from 'lucide-react';
 
 function ConnectionHelp({ chat, adult, cooldown }) {
   if (chat.connectionState === 'unavailable')
@@ -46,7 +46,7 @@ export default function Landing({ chat, adult, setAdult, onStart, cooldown }) {
           <Mic size={35} strokeWidth={1.5} />
         </span>
         <h1 id="home-title">Say hello, stranger.</h1>
-        <p className="home-tagline">Voice notes and messages. Meet someone new.</p>
+        <p className="home-tagline">New people. Real conversations. No profiles.</p>
         <div className="home-start">
           <label className="home-consent">
             <input
@@ -66,7 +66,7 @@ export default function Landing({ chat, adult, setAdult, onStart, cooldown }) {
             </span>
           </label>
           <div className="chat-mode premium-group-picker" aria-label="Conversation size">
-            {Array.from({length:9},(_,i)=>i+2).map(size => <button key={size} type="button" aria-pressed={chat.groupSize === size} onClick={() => chat.setGroupSize(size)}>{size === 2 ? 'One-to-one' : 'Group of ' + size}</button>)}
+            {[2, 10].map(size => <button key={size} type="button" aria-pressed={chat.groupSize === size} onClick={() => chat.setGroupSize(size)}>{size === 2 ? <UserRound size={19}/> : <Users size={19}/>}<span><strong>{size === 2 ? 'One-to-one' : 'Group of 10'}</strong><small>{size === 2 ? 'Private conversation' : 'Meet more people'}</small></span></button>)}
           </div>
           <button
             className="primary-button home-start-button"
@@ -86,7 +86,7 @@ export default function Landing({ chat, adult, setAdult, onStart, cooldown }) {
                   ? 'Connecting…'
                   : cooldown > 0
                     ? 'Please wait'
-                    : 'Find strangers'}
+                    : chat.groupSize === 2 ? 'Find a stranger' : 'Find a group'}
             </span>
             <ArrowRight size={19} />
           </button>
