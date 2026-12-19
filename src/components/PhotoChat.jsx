@@ -79,6 +79,11 @@ export function PhotoComposer({ chat, draft, setDraft }) {
     try { await chat.enablePhotos(value); }
     finally { setChanging(false); }
   }
+  // Keep the text field focused through a pointer click: the mobile layout
+  // changes when the keyboard closes, which can move the button before click.
+  const preserveComposerFocus = event => {
+    if (document.activeElement?.matches('.text-composer input')) event.preventDefault();
+  };
   async function send() {
     if (!preview || chat.photoSending || state !== 'ready') return;
     const blob = preview.blob;
@@ -125,12 +130,13 @@ export function PhotoComposer({ chat, draft, setDraft }) {
       <form className="text-composer" onSubmit={event => { event.preventDefault(); if (draft.trim()) { chat.sendText(draft); setDraft(''); } }}>
         <button type="button" className={`photo-attach ${open || (count > 0 && !enabled) ? 'photo-active' : ''}`}
           aria-label={count > 0 && !enabled ? 'Photo sharing requested' : 'Photo options'} aria-expanded={open}
-          onClick={() => { if (open) { generation.current++; setPreview(null); setWorking(false); } setOpen(!open); }}>
+          onPointerDown={preserveComposerFocus}
+          onClick={() => { if (open) { generation.current++; setPreview(null); setWorking(false); } else if (document.activeElement?.matches('.text-composer input')) document.activeElement.blur(); setOpen(!open); }}>
           <ImageIcon size={21} />
           {count > 0 && !enabled && <span className="photo-request-dot" />}
         </button>
         <input aria-label="Text message" placeholder="Write a message…" maxLength={2000} value={draft} onChange={event => setDraft(event.target.value)} />
-        <button type="submit" disabled={!draft.trim() || !chat.connected} aria-label="Send text message"><ArrowRight size={20} /></button>
+        <button type="submit" onPointerDown={preserveComposerFocus} disabled={!draft.trim() || !chat.connected} aria-label="Send text message"><ArrowRight size={20} /></button>
       </form>
     </div>
   );
