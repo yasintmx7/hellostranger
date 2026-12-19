@@ -57,7 +57,7 @@ An origin has a scheme and host, with a port if needed, and **no path or trailin
 
 `VITE_SERVER_URL` is public and baked into the frontend at build time. Changing it requires a rebuild/redeploy. No API keys are needed.
 
-This repository's public deployment uses [hellostranger-lovat.vercel.app](https://hellostranger-lovat.vercel.app) for the frontend and [hellostranger-voice-server.onrender.com](https://hellostranger-voice-server.onrender.com) for the relay. `.env.production` contains only the public relay origin, so a Vercel build connects to the correct service automatically. It contains no secrets. A Vercel environment variable overrides that file if you deploy your own relay.
+This repository's public deployment uses [hellostranger-lovat.vercel.app](https://helloperson.vercel.app) for the frontend and [hellostranger-voice-server.onrender.com](https://hellostranger-voice-server.onrender.com) for the relay. `.env.production` contains only the public relay origin, so a Vercel build connects to the correct service automatically. It contains no secrets. A Vercel environment variable overrides that file if you deploy your own relay.
 
 Production never falls back to a visitor's localhost. A missing or invalid relay URL shows a clear unavailable state without making local-network requests. Development routes Socket.IO through Vite's `/socket.io` proxy, so browser previews only need access to the frontend's port.
 
@@ -89,6 +89,8 @@ Railway also works: select `server` as the root, use `npm ci --omit=dev` / `npm 
 
 ## Using the app
 
+The homepage is one screen: consent, Start, and connection status. Chat keeps the microphone visible in portrait and landscape; only the voice-message list scrolls. If you rename the Vercel domain, update `CLIENT_ORIGINS` on Render and in `render.yaml` to match the new exact origin.
+
 - Confirm 18+, press Start, and allow the microphone. Denial, missing devices, a busy mic, and insecure contexts show recovery guidance.
 - The app checks `MediaRecorder.isTypeSupported`. It prefers `audio/webm;codecs=opus`, with `audio/mp4` / AAC as the Safari fallback. Matching selects a format each sender can record **and their partner can play**. Browsers with no mutually playable format remain queued rather than receiving unusable audio.
 - Press and hold the mic, then release to send. A quick tap starts recording; another tap stops and sends. Keyboard users can focus the button and use Enter or Space. Cancel discards the current recording. Backgrounding the page also discards an in-progress recording.
@@ -119,6 +121,7 @@ server/
   src/limits.js              Sliding-window limits and shared server constants
   test/                     Node integration tests and synthetic audio fixtures
 tests/chat.spec.js            Real two-browser recording and UI tests
+tests/mobile.spec.js          Touch controls, rotation, short clips, MP4 peers, and rematching
 tests/serverConfig.unit.js    Production and development relay configuration regression checks
 vercel.json                   Frontend routing and response headers
 render.yaml                   Backend deployment Blueprint

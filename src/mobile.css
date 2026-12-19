@@ -1,0 +1,152 @@
+/* Keep controls visible; only the message list scrolls. */
+.site-header > .online-badge {
+  margin-left: auto;
+}
+.in-chat {
+  height: 100dvh;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.in-chat .site-header {
+  flex-shrink: 0;
+}
+.in-chat .error-banner {
+  flex-shrink: 0;
+}
+.in-chat .chat-layout {
+  display: block;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  flex: 1;
+  min-height: 0;
+  padding: 20px 0;
+}
+.in-chat .chat-panel {
+  height: 100%;
+  min-height: 0;
+}
+.in-chat:has(.error-banner) .chat-panel {
+  height: 100%;
+}
+.in-chat .chat-header,
+.in-chat .recorder,
+.in-chat .chat-safety {
+  flex-shrink: 0;
+}
+.in-chat .conversation-scroll {
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+.audio-progress input {
+  touch-action: none;
+}
+@media (any-pointer: coarse), (max-width: 800px) {
+  .in-chat {
+    height: 100dvh;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    overflow: hidden;
+  }
+  .in-chat .site-header {
+    flex-shrink: 0;
+  }
+  .in-chat .error-banner {
+    flex-shrink: 0;
+  }
+  .in-chat .chat-layout {
+    display: block;
+    flex: 1;
+    min-height: 0;
+    padding: 0;
+  }
+  .in-chat .chat-aside {
+    display: none;
+  }
+  .in-chat .chat-panel {
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    min-height: 0;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+  .in-chat .chat-header,
+  .in-chat .recorder,
+  .in-chat .chat-safety {
+    flex-shrink: 0;
+  }
+  .in-chat .conversation-scroll {
+    min-height: 0;
+    overscroll-behavior: contain;
+  }
+  .in-chat .play-button {
+    width: 44px;
+    height: 44px;
+  }
+  .in-chat .delivery-state button {
+    min-height: 44px;
+    padding: 0 6px;
+  }
+}
+@media (max-height: 500px) and (any-pointer: coarse) {
+  .in-chat .site-header {
+    height: 50px;
+    padding: 0 18px;
+  }
+  .in-chat .brand {
+    font-size: 20px;
+  }
+  .in-chat .brand-icon {
+    width: 29px;
+    height: 29px;
+  }
+  .in-chat .chat-header {
+    padding: 6px 16px;
+  }
+  .in-chat .stranger-avatar {
+    width: 32px;
+    height: 32px;
+  }
+  .in-chat .recorder {
+    padding: 9px 15px;
+  }
+  .in-chat .recorder-hint {
+    display: none;
+  }
+  .in-chat .mic-button {
+    width: 49px;
+    height: 49px;
+  }
+  .in-chat .mic-button > svg {
+    width: 24px;
+  }
+  .in-chat .record-instruction {
+    margin-top: 9px;
+    font-size: 8px;
+  }
+  .in-chat .recording-meter {
+    height: 18px;
+    margin-bottom: 8px;
+  }
+  .in-chat .recording-meter .waveform {
+    height: 18px;
+  }
+  .in-chat .chat-safety {
+    padding: 5px 12px max(5px, env(safe-area-inset-bottom));
+  }
+  .in-chat .connection-divider {
+    margin-bottom: 12px;
+  }
+  .in-chat .chat-empty {
+    padding: 10px;
+  }
+  .in-chat .empty-wave {
+    display: none;
+  }
+}

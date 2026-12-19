@@ -20,6 +20,12 @@ export function formatTime(milliseconds = 0) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
+// A short, valid voice note should read 0:01 rather than looking empty at 0:00.
+export function formatDuration(milliseconds = 0) {
+  if (!Number.isFinite(milliseconds) || milliseconds <= 0) return '0:00';
+  return formatTime(Math.ceil(milliseconds / 1000) * 1000);
+}
+
 export function microphoneError(error) {
   if (['NotAllowedError', 'PermissionDeniedError', 'SecurityError'].includes(error.name)) {
     return 'Microphone access is blocked. Enable it in your browser settings, then try again.';

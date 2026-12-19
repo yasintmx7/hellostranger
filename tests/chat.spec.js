@@ -67,10 +67,20 @@ test('landing is age gated, responsive and legal routes work', async ({ page }) 
   await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeDisabled();
   await page.setViewportSize({ width: 1440, height: 1100 });
   await page.screenshot({ path: screenshotPath('hellostranger-desktop.png'), fullPage: true });
-  for (const width of [320, 390, 768]) {
-    await page.setViewportSize({ width, height: 844 });
+  for (const [width, height] of [
+    [320, 568],
+    [390, 844],
+    [768, 844],
+    [844, 390],
+  ]) {
+    await page.setViewportSize({ width, height });
     expect(
-      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth <= window.innerWidth &&
+          document.documentElement.scrollHeight <= window.innerHeight + 1,
+      ),
+      `${width} × ${height} should fit on one screen`,
     ).toBe(true);
   }
   await page.getByRole('checkbox').check();
@@ -87,7 +97,7 @@ test('landing is age gated, responsive and legal routes work', async ({ page }) 
 test('an unreachable relay has inline recovery and retry restores Start', async ({ page }) => {
   await page.route('**/socket.io/**', (route) => route.abort());
   await page.goto('/');
-  await expect(page.getByText('We couldn’t reach the chat room.')).toBeVisible();
+  await expect(page.getByText('Couldn’t connect.')).toBeVisible();
   await expect(page.locator('.error-banner')).toHaveCount(0);
   await page.getByRole('checkbox').check();
   await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeDisabled();
@@ -120,6 +130,7 @@ test('microphone denial provides recovery instructions', async ({ page }) => {
   });
   await start(page);
   await expect(page.getByRole('heading', { name: 'We need your microphone.' })).toBeVisible();
+  await page.getByText('Microphone settings', { exact: true }).click();
   await expect(page.getByRole('heading', { name: 'How to enable your microphone' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Try microphone again' })).toBeVisible();
 });

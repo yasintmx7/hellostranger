@@ -11,11 +11,9 @@ import {
   Mic,
   MicOff,
   Radio,
-  RefreshCw,
   ShieldCheck,
   Shuffle,
   SkipForward,
-  Sparkles,
   Square,
   UserRound,
   X,
@@ -28,14 +26,6 @@ import Recorder from './components/Recorder.jsx';
 import ReportDialog from './components/ReportDialog.jsx';
 import Landing from './components/Landing.jsx';
 import OnlineStatus from './components/OnlineStatus.jsx';
-
-const prompts = [
-  'What’s a small thing that made your day?',
-  'If you could be anywhere right now, where would you go?',
-  'What song have you had on repeat lately?',
-  'What’s something you’re looking forward to?',
-  'What’s your favorite way to spend a quiet Sunday?',
-];
 
 function Brand({ onClick }) {
   return (
@@ -212,13 +202,12 @@ function StatusScreen({ chat, onFind, onEnd, cooldown }) {
       </h1>
       <p>
         {waiting
-          ? 'Make yourself comfortable. We’ll connect you with someone as soon as they arrive.'
+          ? 'Waiting for someone to join.'
           : permission
-            ? 'Choose Allow in your browser’s microphone prompt. You’ll only record when you press the mic button.'
+            ? 'Tap Allow to use your microphone.'
             : denied
-              ? 'Allow microphone access to send voice notes. You’re always in control of when you record.'
-              : chat.notice ||
-                'Your voice notes have been cleared. There’s a new conversation waiting to happen.'}
+              ? 'Allow microphone access, then try again.'
+              : chat.notice || 'Your voice messages have been cleared.'}
       </p>
       {waiting && (
         <div className="waiting-dots" aria-label="Waiting">
@@ -228,7 +217,8 @@ function StatusScreen({ chat, onFind, onEnd, cooldown }) {
         </div>
       )}
       {denied && (
-        <div className="mic-help">
+        <details className="mic-help">
+          <summary>Microphone settings</summary>
           <h2>How to enable your microphone</h2>
           <p>
             <strong>Chrome / Android:</strong> Tap the icon beside the address → Permissions →
@@ -242,7 +232,7 @@ function StatusScreen({ chat, onFind, onEnd, cooldown }) {
             If no prompt appears, open this page directly in Safari or Chrome over HTTPS and check
             your device’s microphone privacy settings.
           </p>
-        </div>
+        </details>
       )}
       {!waiting && !permission && (
         <button
@@ -263,53 +253,17 @@ function StatusScreen({ chat, onFind, onEnd, cooldown }) {
         {waiting || permission ? <X size={16} /> : <ArrowLeft size={16} />}
         {waiting || permission ? 'Cancel' : 'Back home'}
       </button>
-      {waiting && (
-        <p className="waiting-footnote">
-          Matching requires another person online with a compatible browser.
-        </p>
-      )}
     </section>
   );
 }
 
 function ChatScreen({ chat, recorder, onNext, onEnd, onReport }) {
-  const [prompt, setPrompt] = useState(0);
   const bottom = useRef(null);
   useEffect(() => {
     bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [chat.messages.length, chat.peerRecording]);
   return (
     <main className="chat-layout">
-      <aside className="chat-aside">
-        <span className="eyebrow">A CHANCE CONNECTION</span>
-        <h1>
-          Someone new.
-          <br />
-          <span className="serif-accent">Something real.</span>
-        </h1>
-        <p>
-          Take a breath. Be curious.
-          <br />
-          You’ve already got one thing in common: you’re both here.
-        </p>
-        <div className="prompt-card">
-          <span>
-            <Sparkles size={15} /> NEED AN ICEBREAKER?
-          </span>
-          <p>“{prompts[prompt]}”</p>
-          <button onClick={() => setPrompt((prompt + 1) % prompts.length)}>
-            <RefreshCw size={14} /> Another thought
-          </button>
-        </div>
-        <div className="aside-bottom">
-          <ShieldCheck size={21} />
-          <p>
-            Keep it kind.
-            <br />
-            <span>There’s a person on the other side.</span>
-          </p>
-        </div>
-      </aside>
       <section className="chat-panel" aria-label="Voice conversation">
         <header className="chat-header">
           <div className="stranger-avatar">
@@ -437,7 +391,9 @@ function ChatApp() {
   };
 
   return (
-    <div className={`site-shell ${isMatched ? 'in-chat' : isLanding ? 'home-page' : ''}`}>
+    <div
+      className={`site-shell ${isMatched ? 'in-chat' : isLanding ? 'home-page' : 'status-page'}`}
+    >
       <header className="site-header">
         <Brand
           onClick={(event) => {
@@ -445,12 +401,6 @@ function ChatApp() {
             chat.end();
           }}
         />
-        <nav className="header-links" aria-label="Main">
-          <a href={isLanding ? '#how-it-works' : '/#how-it-works'}>How it works</a>
-          <a href="/privacy">
-            Your privacy <ArrowRight size={12} />
-          </a>
-        </nav>
         <OnlineStatus
           connected={chat.connected}
           online={chat.online}

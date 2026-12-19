@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { CheckCheck, CircleAlert, LoaderCircle, Pause, Play, RotateCcw } from 'lucide-react';
-import { formatTime } from '../audio.js';
+import { formatTime, formatDuration } from '../audio.js';
 import Waveform from './Waveform.jsx';
 
 export default function VoiceBubble({ message, onRetry, onPlayed }) {
@@ -46,6 +46,7 @@ export default function VoiceBubble({ message, onRetry, onPlayed }) {
           className="play-button"
           onClick={toggle}
           aria-label={`${playing ? 'Pause' : 'Play'} ${message.mine ? 'your' : "stranger's"} voice message`}
+          aria-pressed={playing}
         >
           {playing ? (
             <Pause size={18} fill="currentColor" />
@@ -62,7 +63,7 @@ export default function VoiceBubble({ message, onRetry, onPlayed }) {
             step="0.01"
             value={Math.min(position, duration)}
             aria-label="Voice message progress"
-            aria-valuetext={`${formatTime(position * 1000)} of ${formatTime(message.durationMs)}`}
+            aria-valuetext={`${formatTime(position * 1000)} of ${formatDuration(message.durationMs)}`}
             onChange={(event) => {
               const value = Number(event.target.value);
               audio.current.currentTime = value;
@@ -70,9 +71,7 @@ export default function VoiceBubble({ message, onRetry, onPlayed }) {
             }}
           />
         </div>
-        <span className="audio-duration">
-          {formatTime(playing ? position * 1000 : message.durationMs)}
-        </span>
+        <span className="audio-duration">{formatDuration(message.durationMs)}</span>
       </div>
       <div className="delivery-state" role={message.state === 'failed' ? 'alert' : undefined}>
         {message.state === 'sending' && (

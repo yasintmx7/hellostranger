@@ -10,7 +10,8 @@ export default function Recorder({ recorder, mimeType, disabled }) {
   const finishing = recorder.phase === 'finishing';
 
   function pointerDown(event) {
-    if (event.button !== 0 || disabled || finishing) return;
+    // A second finger must not end a recording held by the first finger.
+    if (event.isPrimary === false || event.button !== 0 || disabled || finishing) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     if (isRecording) {
@@ -64,10 +65,13 @@ export default function Recorder({ recorder, mimeType, disabled }) {
         <button
           className={`mic-button ${isRecording ? 'active' : ''}`}
           aria-label={isRecording ? 'Stop and send voice message' : 'Record voice message'}
+          aria-pressed={isRecording}
+          aria-busy={isStarting || finishing}
           disabled={disabled || isStarting || finishing}
           onPointerDown={pointerDown}
           onPointerUp={pointerUp}
-          onPointerCancel={() => {
+          onPointerCancel={(event) => {
+            if (event.isPrimary === false) return;
             gesture.current = null;
             recorder.stop('cancel');
           }}
